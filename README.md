@@ -16,6 +16,8 @@ sintéticos, *custom skills* por origen y scripts de reconciliación. La empresa
    skill, CURSOR sin y con skill) para no depender de los tiempos de conversión en directo.
 4. **Demo en directo** (40 min), cinco pasos:
    - **Medir**: inventario y complejidad del código legacy más el log de consultas del origen → propuesta de oleadas.
+     En un cliente real, esto lo da [Lakebridge](https://databrickslabs.github.io/lakebridge/) (open source, de
+     Databricks Labs): el *Analyzer* mide el código y el *Profiler*, el uso del origen.
    - **Mapear**: Migration Project → *Analyze* (lineage, report).
    - **Convertir con reglas propias**: convertir, revisar el diff, instalar la skill `migracion-teradata` y reconvertir.
    - **Reescribir**: Genie reescribe un cursor fila a fila gracias a la skill `migracion-oracle`; se cronometra frente

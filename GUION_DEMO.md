@@ -484,7 +484,7 @@ Así se ejecuta solo esa sentencia.
 **Los estados de producto (GA, Beta) cuéntalos solo en la parte de roadmap**, y compruébalos antes en la
 documentación de Databricks, porque cambian.
 
-### Entrada (slides) (3 min) · ⏰ min 0 → 3
+### Entrada (slides) (4 min) · ⏰ min 0 → 4
 
 📽 Slide: *divisor "Una primera oleada de punta a punta"*
 🗣 "Ahora vamos a ver una migración de verdad: una primera oleada de punta a punta, con código realista y datos
@@ -511,21 +511,44 @@ PL/SQL**, que es el difícil."
 - y BTEQ y el scheduler de Oracle **no se convierten: se rediseñan como Lakeflow Jobs**."
 
 📽 Slide: *planificar la migración*
-🗣 "Y todo empieza por medir. Vamos al workspace."
+🗣 "Y todo empieza por el assessment. Antes de convertir una sola línea hay que saber qué hay, cuánto pesa y en qué
+orden se migra."
+
+📽 Slide: *medir antes de convertir* (Lakebridge Analyzer y Profiler → Genie Migrate → plan de oleadas) · 1,5 min
+🗣 "En un cliente real, esa medición no la empezáis de cero. Tenéis dos herramientas de Lakebridge, que es un proyecto
+open source de Databricks Labs.
+- **El Analyzer** lee el código exportado, sin conectarse a nada. Os da la complejidad de cada objeto, de baja a muy
+  alta, el inventario y las dependencias. Lee más de treinta tecnologías, también herramientas de ETL como DataStage,
+  SSIS o Talend.
+- **El Profiler** sí se conecta al origen, a Teradata, Oracle, SQL Server, Synapse, Snowflake, Redshift o BigQuery, y
+  lee su actividad: volúmenes, consultas y patrones de uso. Es la base para dimensionar y para calcular el TCO.
+- Después, ya en el workspace, **Genie Migrate** analiza cada fichero, saca el linaje y propone lotes.
+- Y lo que sale de todo esto es **el plan de oleadas**: qué va primero, qué se reescribe y qué se retira.
+
+En la demo lo hago con SQL, para que veáis qué se mide y por qué. Vamos al workspace."
+
+> **Sobre Lakebridge, por si preguntan:**
+> - Es un proyecto de Databricks Labs: se ofrece tal cual (*AS-IS*), sin SLA ni soporte formal; las incidencias van a
+>   GitHub Issues. Lo que tiene soporte es Genie Migrate. No lo presentes como parte de Genie Migrate.
+> - El Profiler está marcado como *Experimental* en su documentación.
+> - Instalación: `databricks labs install lakebridge`. Después, `databricks labs lakebridge analyze` para el Analyzer, y
+>   `databricks labs lakebridge configure-database-profiler` y `execute-database-profiler` para el Profiler.
+> - Documentación: https://databrickslabs.github.io/lakebridge/ (Assessment, Profiler, Analyzer y *Which tool do I
+>   use?*). Comprueba allí los orígenes y el estado antes de la sesión, porque cambian.
 
 ---
 
-### PASO 1 · MEDIR (5 min) · ⏰ min 3 → 8 · Pestaña (1)
+### PASO 1 · MEDIR (4 min) · ⏰ min 4 → 8 · Pestaña (1)
 
 🖱 Ve a la **pestaña (1)**: SQL Editor con `medir/01_MEDIR_EN_VIVO.sql`.
 
-🗣 "Antes de convertir nada hay que saber qué hay. Para eso uso dos fuentes:
-- **el código**, para ver cuánto hay y lo difícil que es;
-- **el uso**, para ver qué se consulta de verdad y quién lo consulta.
+🗣 "Uso las mismas dos fuentes que acabáis de ver en la slide:
+- **el código**, para ver cuánto hay y lo difícil que es. Es lo que mira el Analyzer;
+- **el uso**, para ver qué se consulta de verdad y quién lo consulta. Es lo que mira el Profiler.
 
 He subido el código legacy a un volumen de Unity Catalog y lo voy a analizar con SQL."
 
-#### Paso 1.1 · Inventario del código (1,5 min)
+#### Paso 1.1 · Inventario del código (1 min)
 
 🖱 Cursor dentro del `CREATE OR REPLACE TABLE … inventario_codigo` (debajo de `-- PASO 1.1`) → **Cmd+Shift+Enter**.
 ✅ Tarda unos **10 s** y no devuelve tabla.
@@ -560,11 +583,11 @@ Teradata, con más o menos el triple de líneas."
 🖱 Cursor en el `SELECT plataforma, objeto, consumidor…` (debajo de `-- PASO 1.3`) → **Cmd+Shift+Enter**.
 ✅ Arriba del todo sale `EDW_MKT.V_CLIENTE_VIGENTE`, con unas **26.000** consultas y **140** usuarios (BI, Power BI).
 
-🗣 "Esto son 90 días del log de consultas del origen. En un cliente lo sacáis de DBQL en Teradata, de AWR o V$SQL en
-Oracle, o de `query_history` en Snowflake. Fijaos: las vistas de marketing las consulta el BI todo el día, con 140
+🗣 "Esto son 90 días del log de consultas del origen. En un cliente lo sacáis con el Profiler, o a mano: de DBQL en
+Teradata, de AWR o V$SQL en Oracle, o de `query_history` en Snowflake. Fijaos: las vistas de marketing las consulta el BI todo el día, con 140
 usuarios. Eso es valor visible."
 
-#### Paso 1.4 · Oleadas por dominio (1,5 min)
+#### Paso 1.4 · Oleadas por dominio (1 min)
 
 🖱 Cursor en la `WITH obj AS (…` larga (debajo de `-- PASO 1.4`) → **Cmd+Shift+Enter**.
 ✅ Dos filas:
@@ -585,9 +608,10 @@ usuarios. Eso es valor visible."
 
 🗣 "Y esta vista no la ha consultado nadie en 90 días. **Lo que nadie usa, no se migra**: se retira. Cada objeto que
 quitáis es dinero que el cliente se ahorra. Vale, ya sé qué va en la primera oleada. Ahora quiero ver sus
-dependencias."
+dependencias, y eso ya lo hago dentro de Genie Migrate."
 
-> **Si vas tarde:** sáltate el 1.2 y el 1.5. Dilo de palabra.
+> **Si vas tarde:** sáltate el 1.2 y el 1.5. Dilo de palabra. El PASO 1 tiene 4 min, porque la slide de Lakebridge se
+> lleva 1,5.
 
 ---
 
@@ -869,8 +893,11 @@ Abre el turno de preguntas.
 | Pregunta | Respuesta |
 |---|---|
 | ¿Qué orígenes soporta? | "Siete data warehouses: SQL Server, Synapse, Teradata, Oracle, Snowflake, Redshift y BigQuery. Informatica PowerCenter está en Beta." |
-| ¿Cómo se prueba que da lo mismo? | "Con controles como estos, que están en el kit: cada objeto convertido contra un cálculo independiente." |
-| ¿Cuánto cuesta migrar o cómo estimo? | "Midiendo, como en el paso uno: código por complejidad y uso real. Con eso se dimensionan las oleadas. Para el coste de destino, se dimensiona con el equipo de cuenta de Databricks." |
+| ¿Cloudera, Hadoop, Hive? | "Hoy no es un origen de Genie Migrate. Lo que sí podéis hacer ya es medirlo: el Analyzer de Lakebridge lee Hive, Impala, Oozie, Pig y Sqoop. La mayoría de las cargas de Hive corren en Databricks con poca refactorización, y el metastore se actualiza a Unity Catalog o se federa." |
+| ¿DataStage, SSIS, Alteryx? | "Convertirlos con Genie Migrate, hoy no. Medirlos, sí: el Analyzer de Lakebridge los lee y da el inventario y la complejidad." |
+| ¿Lakebridge o Genie Migrate? | "Genie Migrate es el producto: está dentro del workspace y tiene soporte. Lakebridge es open source, de Databricks Labs, sin SLA. Se usa sobre todo al principio, para medir el origen con el Analyzer y el Profiler." |
+| ¿Cómo se prueba que da lo mismo? | "Con controles como estos, que están en el kit: cada objeto convertido contra un cálculo independiente, con filas, sumas y hash. Las tolerancias se pactan con negocio antes de convertir. Si queréis algo hecho, Lakebridge tiene también un Reconcile, open source, que compara origen y Databricks a nivel de esquema, fila y columna." |
+| ¿Cuánto cuesta migrar o cómo estimo? | "Midiendo, no opinando: el perfil del origen y el inventario del código, con el Profiler y el Analyzer de Lakebridge; el linaje, en Genie Migrate; y una muestra convertida. Con eso se dimensiona la primera oleada y se extrapola el resto. Para el coste de destino, se dimensiona con el equipo de cuenta de Databricks." |
 | ¿Puedo repetir esta demo? | "Sí: github.com/antipodas/dwh-migration-databricks, con el código, las skills, los datos sintéticos y los controles." |
 
 ---
