@@ -884,7 +884,24 @@ revisa hasta pasar los controles."
 
 Dejad las preguntas en el chat y las vemos ahora."
 
-Abre el turno de preguntas.
+Abre el turno de preguntas. Las respuestas cortas están justo debajo.
+
+📽 Al terminar las preguntas, slide: *el kit de la demo* (repositorio público, 0,5 min)
+🗣 "Y lo más importante: todo lo que habéis visto está en un repositorio público,
+github.com/antipodas/dwh-migration-databricks. Os lo pego ahora en el chat.
+
+Trae el caso completo: el código de origen en Teradata y en Oracle, las dos skills de ejemplo, los datos sintéticos y
+los controles de paridad.
+
+Se monta con un comando, setup/recrear_todo.sh, en unos veinte minutos. Y el GUION_DEMO.md os cuenta la demo paso a
+paso, con lo que se dice en cada momento.
+
+Necesitáis Unity Catalog, un SQL warehouse serverless, Genie Code con los Migration Projects habilitados y la
+Databricks CLI. Y para medir el origen de un cliente real, tenéis Lakebridge: databrickslabs.github.io/lakebridge.
+
+Probadla con uno o dos clientes."
+
+🖱 Pega en el chat: `https://github.com/antipodas/dwh-migration-databricks`
 
 ---
 
