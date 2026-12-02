@@ -1,274 +1,902 @@
 # Guion de la demo: migrar un DWH a Databricks con Genie Migrate
 
-Este documento explica, paso a paso, cómo **montar** la demo en un workspace de Databricks, cómo **prepararla** y
-cómo **correrla en directo**, y qué está pasando por debajo en cada paso. Duración en directo: unos **20 minutos**
-(más ~20 min de slides y 5 de preguntas si la haces en una sesión de 45).
+Guía paso a paso para montar, preparar y presentar la demo de este repositorio. La empresa es ficticia y todos los
+datos son sintéticos.
 
 En todo el documento:
-- `<tu-usuario>` es tu usuario del workspace (p. ej. `nombre.apellido@empresa.com`).
-- `<repo>` es la carpeta donde has clonado este repositorio.
-- `PROFILE` es el perfil de la Databricks CLI y `WAREHOUSE` el id del SQL warehouse que vas a usar.
+- `<tu-usuario>` es tu usuario del workspace (p. ej. `nombre.apellido@empresa.com`);
+- `<url-del-workspace>` es la URL de tu workspace;
+- `<perfil>` es el perfil de la Databricks CLI;
+- `<id-del-warehouse>` es el id de tu SQL warehouse serverless;
+- `<carpeta-del-repo>` es donde has clonado este repositorio.
 
----
+## EN QUÉ ORDEN HACES LAS COSAS
 
-## 1. Qué enseña la demo
-
-Una empresa ficticia tiene dos plataformas legacy. La demo enseña, con código realista y datos sintéticos, por qué
-**no todos los orígenes cuestan lo mismo** y cómo se trabaja con Genie Migrate:
-
-| Parada | Qué se enseña | Mensaje |
+| Cuándo | Qué | Parte |
 |---|---|---|
-| **1 · Teradata** (EDW de marketing, 6 scripts) | Crear un Migration Project, *Analyze* (complejidad y lineage), convertir y revisar el diff | El SQL declarativo convierte bien: es el caso fácil |
-| **2 · Skills y paridad** | Instalar una *custom skill* con las convenciones del cliente, reconvertir y **reconciliar contra datos** | La herramienta valida sintaxis; la confianza la da reconciliar |
-| **3 · Oracle** (cursor fila a fila) | Genie con la skill de Oracle reescribe un cursor en conjuntos; se cronometra frente a una traducción literal | En Oracle no se traduce: se reescribe |
+| **La víspera, lo primero** | Borrar todo y montarlo de cero (2 comandos, ~20 min) | **PARTE 1** |
+| **La víspera, después** | Crear los proyectos en el navegador (~45 min) | **PARTE 2** |
+| **El día de la demo, 30 min antes** | 1 comando y abrir las pestañas | **PARTE 3** |
+| **Durante la demo (40 min)** | La demo | **PARTE 4** |
+| Si algo falla | Qué hacer | **PARTE 5** |
+
+Símbolos:
+- 💻 = pega esto en la terminal del portátil;
+- 🖱 = haz esto en el navegador;
+- 📽 = pon esta slide;
+- 🗣 = dilo;
+- ✅ = esto es lo que tiene que salir;
+- ⚠️ = si no sale.
+
+Necesitas: un workspace con Unity Catalog, un SQL warehouse serverless, permiso para crear un catálogo, la
+Databricks CLI con un perfil del workspace y [`uv`](https://docs.astral.sh/uv/).
 
 ---
 
-## 2. Montaje (una vez por workspace, ~20 min)
+## PARTE 1 · BORRAR TODO Y EMPEZAR DE CERO (la víspera, lo primero · ~20 min)
 
-### 2.1 Requisitos
+Esto lo deja todo como nuevo. Borra **todo** lo de esta demo en el workspace:
+- el catálogo `migracion_dwh` entero: datos, tablas, vistas, procedimientos y volúmenes;
+- la carpeta `migracion-partners` entera: el kit, lo convertido y **los Migration Projects**;
+- las skills `migracion-teradata` y `migracion-oracle`.
 
-Ver la sección *Requisitos del workspace* del [README](README.md). Lo imprescindible:
-1. Preview **Migration Projects Experimental Features** (Beta) **activada**: avatar → **Settings** → **Previews** → *On*.
-2. **Genie Code** activo, de modo que en **+ New** aparezca **Migration project**.
-3. Un SQL warehouse y permiso para crear el catálogo `migracion_dwh`.
-4. Databricks CLI con un perfil del workspace y [`uv`](https://docs.astral.sh/uv/).
+No toca nada que no sea de la demo: ni el warehouse, ni otros catálogos, ni otras carpetas.
 
-### 2.2 Subir el código al workspace
-
+**1.1** 💻 Abre una terminal y pega esto. Deja esta terminal abierta mientras preparas la demo:
 ```bash
-cd <repo>
-databricks workspace import-dir . /Users/<tu-usuario>/migracion-partners --profile $PROFILE
+cd <carpeta-del-repo> && export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
 ```
 
-Qué hace: copia las fuentes legacy, las skills y los scripts a tu Home del workspace como ficheros. Los Migration
-Projects leen el código **desde el workspace**, no desde tu portátil. Crea también las carpetas de trabajo:
-
+**1.2** 💻 Borra todo:
 ```bash
-W=/Users/<tu-usuario>/migracion-partners
-for d in proyectos converted/ensayo_td converted/backup_td converted/backup_ora converted/vivo_td converted/cursor converted/cursor_sin_skill; do
-  databricks workspace mkdirs $W/$d --profile $PROFILE
-done
+setup/borrar_todo.sh
 ```
+Te enseña lo que va a borrar y te pide confirmación. Escribe `BORRAR` y pulsa Enter.
+✅ Salen estas líneas:
+- `OK skills quitadas`
+- `OK catalogo migracion_dwh borrado`
+- `OK carpeta /Users/<tu-usuario>/migracion-partners borrada`
+- `Hecho.`
 
-### 2.3 Crear los datos y desplegar lo convertido
+Si alguna dice `-- … no existia`, también está bien: es que ya no estaba.
 
+**1.3** 💻 Móntalo todo de cero:
 ```bash
-export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
-
-# Oracle (DWH de facturación)
-setup/run.sh setup/01_setup_datos_staging.sql converted_backup/0[1-9]_*.sql setup/02_activar_catalog_commits.sql \
-             validation/00_ejecutar_cadena.sql validation/01_reconciliacion.sql
-# Teradata (EDW de marketing)
-setup/run.sh setup/03_setup_staging_teradata.sql converted_reference_teradata/0*.sql \
-             validation/02_ejecutar_cadena_teradata.sql validation/03_reconciliacion_teradata.sql
-# Cursor de Oracle (parada 3)
-setup/run.sh rewrite_oracle_cursor/00_tabla_bonos.sql rewrite_oracle_cursor/01_traduccion_literal.sql \
-             rewrite_oracle_cursor/02_reescritura_set_based.sql setup/04_bonos_catalog_commits.sql
+setup/recrear_todo.sh
 ```
+Tarda **15–20 min**. Va diciendo `=== [hora] 1/8 …` hasta `8/8`. En el `3/8` se queda unos 10 min sin decir nada: es
+normal, no lo cortes.
+⚠️ **Mientras corre, no toques nada de la demo en el navegador.**
+✅ Al final salen 20 líneas que terminan en `OK` (una en `OK (tolerancia)`) y:
+```
+LISTO: 20 controles OK y 0 KO.
+```
+⚠️ Si sale `ATENCION`: abre el log que indica en la primera línea (`/tmp/recrear_demo_….log`), busca `FAILED`
+y revisa el error.
 
-Qué hace cada bloque:
-
-| Script | Qué hace |
-|---|---|
-| `setup/01_setup_datos_staging.sql` | Crea el catálogo `migracion_dwh` y el staging Oracle (`dwh_stg`): 5.000 clientes, 11.000 líneas, 1,2 M de CDRs, facturas… Es el dato "ya migrado" que leerá el código convertido |
-| `converted_backup/01..09` | Código Oracle **ya convertido por Genie Migrate** (con skill): tablas, vistas y procedimientos en `dwh_core` / `dwh_mart` |
-| `setup/02_activar_catalog_commits.sql` | Activa *catalog commits* en las tablas destino: los procedimientos usan `BEGIN ATOMIC` y lo exigen |
-| `validation/00_ejecutar_cadena.sql` | Ejecuta la cadena diaria del DWH con el código convertido (≈8 min: 60 días de tráfico) |
-| `validation/01_reconciliacion.sql` | **10 controles**: cada objeto convertido frente a un cálculo independiente sobre staging |
-| `setup/03_setup_staging_teradata.sql` | Staging Teradata (`edw_stg`): histórico de clientes, uso diario, campañas, contactos, facturas |
-| `converted_reference_teradata/01..06` | Conversión de **referencia** Teradata → Databricks SQL (hecha a mano y reconciliada), para comparar con la de Genie |
-| `validation/02_…` y `03_reconciliacion_teradata.sql` | Cadena mensual de marketing y **10 controles** Teradata (uno con tolerancia acordada) |
-| `rewrite_oracle_cursor/00..02` | Tablas de bonos y dos procedimientos con la misma regla: **A** traducción literal (bucle) y **B** reescritura en conjuntos |
-| `setup/04_bonos_catalog_commits.sql` | Catalog commits en las tablas de bonos (por si la versión de Genie usa `BEGIN ATOMIC`) |
-
-Resultado esperado: todos los controles en `OK` (uno `OK (tolerancia)`).
+Ya tienes datos, código y scripts. Lo único que falta son los proyectos, que se crean a mano en la PARTE 2.
 
 ---
 
-## 3. Preparación antes de la demo (~45 min)
+## PARTE 2 · LA VÍSPERA: CREAR LOS PROYECTOS (~45 min, casi todo esperando)
 
-La conversión tarda varios minutos, así que antes de la demo se preparan **proyectos de respaldo**: en directo solo
-conviertes un lote pequeño y enseñas el resto ya hecho.
+### 2.1 · Comprobar el workspace · 2 min
 
-### 3.1 Las skills
+🖱 Abre `<url-del-workspace>`.
 
-Hay dos *custom skills*, **una por origen**. Genie Code elige cuál cargar leyendo su `description`, así que con una por
-dialecto solo aplica las reglas que tocan:
+🖱 Arriba a la derecha, clic en tu **avatar** → **Settings** → en el menú de la izquierda, **Previews** → en el buscador
+escribe `Migration Projects`.
+✅ *Migration Projects Experimental Features* está en **On**. Si está en Off, ponlo en On y recarga la página (Cmd+R).
 
-| Skill | Qué contiene |
+🖱 Menú de la izquierda → **Workspace** → arriba a la izquierda, **+ New**.
+✅ En el desplegable sale **Migration project**. Cierra el desplegable sin elegir nada (tecla Esc).
+
+### 2.2 · Crear el proyecto ENSAYO (Teradata SIN skill) · ≈10 min
+
+Sirve para enseñar el "antes": cómo convierte Genie cuando no le das reglas.
+
+☐ 💻 Si no tienes la terminal abierta de antes, abre una y pega:
+```bash
+cd <carpeta-del-repo> && export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
+```
+
+☐ 🖱 Comprueba que **no** hay ninguna skill activa:
+1. arriba a la derecha, clic en el icono de **Genie Code** (el asistente);
+2. en el panel que se abre, clic en ⚙ (**Settings**);
+3. clic en **Skills**.
+
+✅ La lista está **vacía**: no está `migracion-teradata` ni `migracion-oracle`.
+⚠️ Si hay alguna, quítala desde la terminal:
+```bash
+setup/skill_off.sh
+```
+Cierra y vuelve a abrir Settings → Skills. Ahora la lista tiene que estar vacía.
+
+☐ 🖱 Crea el proyecto:
+1. en el menú de la izquierda, clic en **Workspace** (así empiezas desde la página del workspace);
+2. arriba a la izquierda, clic en **+ New**;
+3. en el desplegable, clic en **Migration project**. Se abre un diálogo.
+
+☐ 🖱 Rellena el diálogo campo a campo:
+
+| Campo | Qué haces exactamente |
 |---|---|
-| `skills/migracion-teradata/SKILL.md` | Nombres `EDW_STG`/`EDW_MKT` → `migracion_dwh.edw_*`, tipos, `MACRO` → `PROCEDURE`, tablas volátiles, `UPDATE … FROM` → `MERGE`, `QUANTILE` → `NTILE`… |
-| `skills/migracion-oracle/SKILL.md` | Nombres `DWH_*` → `migracion_dwh.dwh_*`, tipos, paquetes PL/SQL, `DBMS_SCHEDULER`… y **§4.b: cursores fila a fila → conjuntos + un único `MERGE`** |
+| **Project name** | Borra lo que haya y escribe: `ENSAYO - Teradata EDW (sin skill)` |
+| **Save project in** | Clic en el icono 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → clic en `proyectos` → **Select** |
+| **Source → Code type** | Abre el desplegable y elige `Teradata` |
+| **Source → Files** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `source` → clic **una vez** en la **carpeta** `teradata_edw_marketing` (no entres dentro ni elijas un fichero) → **Select** |
+| **Target → Code type** | Abre el desplegable y elige `DBSQL` (**no** Notebooks) |
+| **Target → carpeta de salida** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `converted` → clic en `ensayo_td` → **Select** |
 
-Dos formas de instalarlas (como skill **personal**, solo para ti):
-- **UI:** **Genie Code** (icono arriba a la derecha) → ⚙ **Settings** → **Skills** → **+ Add skill** → sube el `SKILL.md`.
-  Comprueba que **no** sale el aviso *"This skill's YAML frontmatter could not be parsed"*.
-- **CLI:** `PROFILE=<perfil> setup/skill_on.sh teradata` (u `oracle`, o `todas`). Para quitarlas: `setup/skill_off.sh`.
+✅ Revisa antes de seguir: el nombre está bien escrito, Source = `Teradata` con la carpeta `teradata_edw_marketing`, Target =
+`DBSQL` con la carpeta `converted/ensayo_td`.
 
-Se guardan en `/Users/<tu-usuario>/.assistant/skills/<skill>/SKILL.md`. (También existe la ubicación de workspace,
-`/Workspace/.assistant/skills/`, que la ven todos los usuarios; no hace falta para la demo.)
+☐ 🖱 Abajo a la derecha del diálogo, clic en **Create project**.
+✅ Se abre el proyecto y en la lista salen 6 ficheros, de `01_ddl_edw_mkt.sql` a `06_v_kpi_campanas.sql`.
 
-### 3.2 Proyectos de respaldo
+☐ 🖱 Dentro del proyecto, clic en **Analyze all**. Espera unos **1,5–2 min** sin tocar nada.
+✅ Aparecen las vistas **Lineage** y **Report** con contenido.
+⚠️ Si a los 4 min sigue igual, recarga la página (Cmd+R) y vuelve a entrar en el proyecto.
 
-Para cada uno: **+ New → Migration project** y rellena el diálogo:
+☐ 🖱 Clic en **Convert all**. Espera unos **5–8 min**. Puedes ir haciendo otra cosa en otra pestaña.
+✅ Todos los ficheros de la lista pasan a convertidos (en verde o con check).
+⚠️ Si alguno sale en rojo: clic en ese fichero → lee el motivo → clic en **Convert** solo para ese fichero.
 
-| Campo | ENSAYO Teradata | BACKUP Teradata | BACKUP Oracle |
-|---|---|---|---|
-| **Project name** | `ENSAYO - Teradata EDW (sin skill)` | `BACKUP - Teradata EDW (con skill)` | `BACKUP - Oracle facturacion (con skill)` |
-| **Save project in** | `/Users/<tu-usuario>/migracion-partners/proyectos` | igual | igual |
-| **Source → Code type** | `Teradata` | `Teradata` | `Oracle` |
-| **Source → Files** (📁, elige la **carpeta**) | `…/migracion-partners/source/teradata_edw_marketing` | igual | `…/migracion-partners/source/oracle_dwh_facturacion` |
-| **Target → Code type** | `DBSQL` | `DBSQL` | `DBSQL` |
-| **Target → carpeta** | `…/migracion-partners/converted/ensayo_td` | `…/converted/backup_td` | `…/converted/backup_ora` |
-| Skill activa al convertir | **ninguna** | `migracion-teradata` | `migracion-oracle` |
+☐ 🖱 En la lista de ficheros del proyecto, clic en `05_sp_segmentacion_valor.sql`. Se abre el **diff**: a la izquierda o en rojo está el
+original, y a la derecha o en verde lo que propone Genie.
+✅ Los nombres de tablas salen en **dos partes**, por ejemplo `EDW_MKT.SEGMENTO_VALOR`, sin `migracion_dwh.`
+delante. Ése es el "antes". Si ya salen con `migracion_dwh.edw_mkt…`, no pasa nada: en directo dirás "esta vez ha
+acertado, pero sin reglas no está garantizado".
 
-Después, en cada proyecto: **Analyze all** (≈1,5–2 min) y **Convert all** (≈5–8 min).
+☐ 🖱 **No pulses Accept** en este proyecto. Solo es para enseñarlo. Cierra el diff.
 
-> **¿DBSQL o Notebooks?** **DBSQL.** El código legacy es SQL y DBSQL lo convierte en vistas y
-> `CREATE PROCEDURE … LANGUAGE SQL` de Unity Catalog, que es lo que validan los scripts de `validation/`.
-> *Notebooks* genera PySpark (Beta).
+### 2.3 · Crear el proyecto BACKUP (Teradata CON skill) · ≈10 min
 
-Qué conviene comprobar:
-- En el **ENSAYO**, los nombres quedan como `EDW_MKT.X` (dos partes, sin catálogo): es el "antes" de la parada 2.
-- En el **BACKUP Teradata**, compara lo convertido con `converted_reference_teradata/`. Si quieres desplegar la versión
-  de Genie, ejecútala en el SQL Editor y relanza `validation/02_…` y `validation/03_…`.
+Es tu red de seguridad: si la conversión en directo tarda, enseñas esto.
 
-### 3.3 La parada 3: que Genie reescriba el cursor (paso a paso)
+☐ 💻 Si no tienes la terminal abierta de antes, abre una y pega:
+```bash
+cd <carpeta-del-repo> && export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
+```
 
-**Qué hay:**
+☐ 💻 Activa la skill desde la terminal:
+```bash
+setup/skill_on.sh teradata
+```
+✅ La terminal dice `Skill migracion-teradata INSTALADA en /Users/<tu-usuario>/.assistant/skills/migracion-teradata/SKILL.md`.
 
-| | Qué es | Dónde |
+☐ 🖱 Comprueba que Genie Code la ve:
+1. arriba a la derecha, clic en el icono de **Genie Code**;
+2. clic en ⚙ **Settings** → **Skills**. Si ya estaba abierto, ciérralo y ábrelo para que se refresque.
+
+✅ Aparece `migracion-teradata` y **no** sale el aviso amarillo *"This skill's YAML frontmatter could not be parsed"*.
+
+☐ 🖱 Crea el proyecto:
+1. en el menú de la izquierda, clic en **Workspace** (así empiezas desde la página del workspace);
+2. arriba a la izquierda, clic en **+ New**;
+3. en el desplegable, clic en **Migration project**. Se abre un diálogo.
+
+☐ 🖱 Rellena el diálogo campo a campo:
+
+| Campo | Qué haces exactamente |
+|---|---|
+| **Project name** | Borra lo que haya y escribe: `BACKUP - Teradata EDW (con skill)` |
+| **Save project in** | Clic en el icono 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → clic en `proyectos` → **Select** |
+| **Source → Code type** | Abre el desplegable y elige `Teradata` |
+| **Source → Files** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `source` → clic **una vez** en la **carpeta** `teradata_edw_marketing` (no entres dentro ni elijas un fichero) → **Select** |
+| **Target → Code type** | Abre el desplegable y elige `DBSQL` (**no** Notebooks) |
+| **Target → carpeta de salida** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `converted` → clic en `backup_td` → **Select** |
+
+✅ Revisa antes de seguir: el nombre está bien escrito, Source = `Teradata` con la carpeta `teradata_edw_marketing`, Target =
+`DBSQL` con la carpeta `converted/backup_td`.
+
+☐ 🖱 Abajo a la derecha del diálogo, clic en **Create project**.
+✅ Se abre el proyecto y en la lista salen 6 ficheros, de `01_ddl_edw_mkt.sql` a `06_v_kpi_campanas.sql`.
+
+☐ 🖱 Dentro del proyecto, clic en **Analyze all**. Espera unos **1,5–2 min** sin tocar nada.
+✅ Aparecen las vistas **Lineage** y **Report** con contenido.
+⚠️ Si a los 4 min sigue igual, recarga la página (Cmd+R) y vuelve a entrar en el proyecto.
+
+☐ 🖱 Clic en **Convert all**. Espera unos **5–8 min**. Puedes ir haciendo otra cosa en otra pestaña.
+✅ Todos los ficheros de la lista pasan a convertidos (en verde o con check).
+⚠️ Si alguno sale en rojo: clic en ese fichero → lee el motivo → clic en **Convert** solo para ese fichero.
+
+☐ 🖱 En la lista de ficheros del proyecto, clic en `05_sp_segmentacion_valor.sql`. Se abre el **diff**: a la izquierda o en rojo está el
+original, y a la derecha o en verde lo que propone Genie.
+✅ Los nombres salen en **tres partes**: `migracion_dwh.edw_mkt.segmento_valor`.
+⚠️ Si salen en dos partes:
+1. comprueba en Genie Code → ⚙ Settings → Skills que `migracion-teradata` está y sin aviso;
+2. vuelve al proyecto, marca la casilla de `05_sp_segmentacion_valor.sql` → **Convert selected** → espera → ábrelo
+   otra vez.
+
+☐ 🖱 **No pulses Accept** aquí tampoco: es solo para enseñarlo. Cierra el diff.
+
+☐ 🖱 Dentro del proyecto, clic en **Report** → **Conversion summary**.
+✅ Sale el resumen de la conversión. Lo enseñarás en directo mientras esperas a la conversión en vivo.
+
+☐ 💻 Apaga la skill:
+```bash
+setup/skill_off.sh
+```
+✅ La terminal dice `Skill … QUITADA …` y `Hecho.`
+
+### 2.4 · Crear el proyecto CURSOR sin skill (el "antes") · ≈5 min
+
+Hay dos versiones del cursor ya desplegadas en el catálogo:
+
+| Versión | Procedimiento | Fichero |
 |---|---|---|
-| Original Oracle | Paquete con un cursor que recorre los clientes uno a uno (`FOR r IN c LOOP`, tres `SELECT INTO` y un `UPDATE`/`INSERT` por cliente) | `source/oracle_cursor_reescritura/11_pkg_bonos_fidelizacion.sql` |
-| Versión A · "traducir" | El cursor copiado tal cual como bucle `FOR … DO`. Compila y acierta, pero va fila a fila | `rewrite_oracle_cursor/01_traduccion_literal.sql` → `pkg_bonos_p_recalcula_bonos_literal` |
-| Versión B · "reescribir" | La misma regla en conjuntos con un único `MERGE`. Lo ideal es que sea **la que genera Genie con la skill**; si no, se usa la del repo | `rewrite_oracle_cursor/02_reescritura_set_based.sql` → `pkg_bonos_p_recalcula_bonos` |
-| Script de medición | 5 pasos comentados para el SQL Editor | `rewrite_oracle_cursor/04_DEMO_EN_VIVO.sql` |
+| **A · literal** | `migracion_dwh.dwh_core.pkg_bonos_p_recalcula_bonos_literal` (bucle fila a fila) | `rewrite_oracle_cursor/01_traduccion_literal.sql` |
+| **B · reescrita** | `migracion_dwh.dwh_core.pkg_bonos_p_recalcula_bonos` (en conjuntos, un `MERGE`) | `rewrite_oracle_cursor/02_reescritura_set_based.sql` |
 
-**Pasos (todo en el navegador):**
+Lo que buscas en la preparación es que la B sea **la que genere Genie con la skill**. Si no sale bien, usas la del repo y ya
+está.
 
-1. Genie Code → Settings → **Skills**: si está `migracion-oracle`, **apágala**.
-2. **+ New → Migration project**: *Project name* `CURSOR - Oracle bonos (sin skill)`, *Save project in*
-   `…/migracion-partners/proyectos`, *Source* **Oracle**, *Files* = carpeta `source/oracle_cursor_reescritura`,
-   *Target* **DBSQL**, carpeta `…/converted/cursor_sin_skill` → **Create project** → convertir.
-3. Abre el diff y **solo mira**: ¿ha generado un bucle (`FOR … DO`, `WHILE`, `LOOP`) o conjuntos (`WITH` + `CASE` +
-   `MERGE`)? Haz una captura: es el "sin reglas".
-4. Genie Code → Settings → Skills → **+ Add skill** → `skills/migracion-oracle/SKILL.md` (sin aviso de YAML).
-5. **Otro proyecto nuevo**, igual que el del paso 2 salvo *Project name* `CURSOR - Oracle bonos (con skill)` y carpeta
-   `…/converted/cursor`. Convierte y abre el diff. Comprueba:
-   - no hay `FOR … DO` / `WHILE` / `LOOP`;
-   - hay bloques `WITH`, un `CASE` y **un solo `MERGE`**;
-   - el procedimiento se llama `migracion_dwh.dwh_core.pkg_bonos_p_recalcula_bonos` (apunta el nombre exacto).
-6. **Accept** en el diff.
-7. **Crear el procedimiento de Genie**: con el fichero abierto en el SQL Editor, elige tu warehouse y pulsa **Run all**.
-   Esto **no calcula bonos**: solo crea (o reemplaza) el procedimiento con el código de Genie. Si hay error, pulsa
-   **Diagnose error**, aplica el arreglo y **Accept all**.
-8. **Comprobar que da lo mismo**: abre `rewrite_oracle_cursor/04_DEMO_EN_VIVO.sql` (si Genie puso otro nombre al
-   procedimiento, cámbialo en el PASO 3) y ejecuta los pasos uno a uno con **Cmd+Shift+Enter**. El **PASO 4** debe
-   devolver **dos números iguales**.
-   - Iguales → la versión de Genie es la que usas en directo.
-   - Distintos → Genie ha cambiado la lógica: restaura la del repo ejecutando `02_reescritura_set_based.sql`
-     (**Run all**) y cuéntalo en directo como *"por esto siempre se reconcilia"*.
-   - Si Genie sigue generando un bucle con la skill: no lo despliegues; usa la versión del repo.
-9. Al terminar, apaga las dos skills (las vuelves a poner en directo).
 
-### 3.4 Justo antes de empezar (T-15 min)
+☐ 💻 Si no tienes la terminal abierta de antes, abre una y pega:
+```bash
+cd <carpeta-del-repo> && export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
+```
 
-- Skills **apagadas** (`setup/skill_off.sh` o desde Settings → Skills).
-- Arranca el SQL warehouse.
-- Pestañas abiertas: (a) carpeta `migracion-partners/source`, (b) proyecto `BACKUP - Teradata EDW (con skill)`,
-  (c) proyecto `CURSOR - Oracle bonos (con skill)`, (d) SQL Editor con `validation/03_reconciliacion_teradata.sql`,
-  (e) SQL Editor con `rewrite_oracle_cursor/04_DEMO_EN_VIVO.sql`.
-- Ten a mano `skills/migracion-teradata/SKILL.md` en el portátil. Zoom del navegador al 125 %.
+☐ 🖱 Comprueba que **no** hay ninguna skill activa:
+1. arriba a la derecha, clic en el icono de **Genie Code** (el asistente);
+2. en el panel que se abre, clic en ⚙ (**Settings**);
+3. clic en **Skills**.
 
----
+✅ La lista está **vacía**: no está `migracion-teradata` ni `migracion-oracle`.
+⚠️ Si hay alguna, quítala desde la terminal:
+```bash
+setup/skill_off.sh
+```
+Cierra y vuelve a abrir Settings → Skills. Ahora la lista tiene que estar vacía.
 
-## 4. La demo en directo (20 min)
+☐ 🖱 Crea el proyecto:
+1. en el menú de la izquierda, clic en **Workspace** (así empiezas desde la página del workspace);
+2. arriba a la izquierda, clic en **+ New**;
+3. en el desplegable, clic en **Migration project**. Se abre un diálogo.
 
-### Parada 1 · Teradata: el camino fácil (8 min)
+☐ 🖱 Rellena el diálogo campo a campo:
 
-1. **El código legacy (1 min).** Pestaña (a) → `source/teradata_edw_marketing`. Señala:
-   - `01_ddl_edw_mkt.sql`: `MULTISET`/`SET`, `FALLBACK`, `COMPRESS`, `PRIMARY INDEX`, `PARTITION BY RANGE_N`, `COLLECT STATISTICS`.
-   - `03_m_carga_uso_mensual.sql`: una **MACRO** con parámetros (`:P_PERIODO`), `ZEROIFNULL`, `CAST(… FORMAT 'YYYYMMDD')`.
-   - `05_sp_segmentacion_valor.sql`: `QUANTILE(10, …)`, `ACTIVITY_COUNT`, `EXIT HANDLER`.
-   - `source/teradata_bteq_no_soportado/cadena_mensual_marketing.btq`: BTEQ **no** se convierte; la orquestación se
-     rediseña como Lakeflow Job.
-2. **Crear el proyecto (1 min).** **+ New → Migration project**: *Project name*
-   `Migracion - EDW Marketing (Teradata a DBSQL) - vivo`, *Save project in* `…/migracion-partners/proyectos`,
-   *Source* **Teradata**, *Files* = carpeta `source/teradata_edw_marketing`, *Target* **DBSQL**, carpeta
-   `…/converted/vivo_td` → **Create project**. El texto del diálogo lo dice: *"Your source files never change"*.
-3. **Analyze all (≈1,5 min).** *Qué pasa por debajo:* parsea cada sentencia, resuelve qué objetos crea cada script y
-   cuáles lee, calcula dependencias y propone el orden de migración.
-   - **Lineage**: `01_ddl` alimenta al resto; `02_v_cliente_vigente` la leen `03` y `05`; `06` lee `04`.
-     Es el input del plan de olas: qué se migra junto y en qué orden.
-   - **Report**: % de sentencias analizadas y el aviso de objetos que no crea ningún script (las tablas de `EDW_STG`:
-     deben existir antes, es la carga de datos). **Export** para llevárselo.
-4. **Convertir un lote pequeño (≈4 min).** Marca `02_v_cliente_vigente`, `03_m_carga_uso_mensual` y
-   `05_sp_segmentacion_valor` → **Convert selected**. *Qué pasa por debajo:* Genie Code lanza subagentes en paralelo;
-   cada uno convierte, compila contra Databricks, compara la intención con el original y, si falla, se corrige.
-   Mientras espera, enseña el proyecto BACKUP ya convertido (**Report → Conversion summary**).
-5. **Revisar el diff (2 min).** Clic en el `05` convertido → diff en el SQL Editor (rojo origen, verde propuesta).
-   - `QUANTILE(10, x)` → `ntile(10) OVER (ORDER BY x) - 1` (o lo que proponga: léelo y juzga en voz alta).
-   - La MACRO del `03` → `CREATE PROCEDURE … LANGUAGE SQL`.
-   - **Sin skill** deja nombres de dos partes (`EDW_MKT.SEGMENTO_VALOR`), que no existen en Unity Catalog → parada 2.
-   - **Accept** y guarda (si no, el query se queda con el código viejo).
-
-### Parada 2 · Skills y paridad (6 min)
-
-1. **Instalar la skill en vivo (2 min).** Genie Code → Settings → Skills → **+ Add skill** →
-   `skills/migracion-teradata/SKILL.md`. Enseña el bloque `---` (`name`, `description`: Genie decide cuándo usarla por
-   la descripción) y las reglas: nombres de tres partes, `MACRO → PROCEDURE`, `VOLATILE → subconsulta`,
-   `UPDATE FROM → MERGE`, `QUANTILE → NTILE`. Flujo recomendado: convertir una muestra → ver errores repetidos → una
-   regla por error → reconvertir solo lo afectado.
-2. **Reconvertir (≈4 min, en segundo plano).** En el proyecto en vivo marca solo `05_sp_segmentacion_valor` →
-   **Convert selected**. Mientras, enseña el mismo fichero en el BACKUP, ya con `migracion_dwh.edw_mkt.segmento_valor`.
-3. **La paridad (2 min).** Pestaña (d): `validation/03_reconciliacion_teradata.sql` → **Run**. *Qué pasa por debajo:*
-   cada control compara un objeto convertido con un cálculo independiente sobre el staging.
-   - Diez controles en `OK`; uno `OK (tolerancia)`: 0,1 GB de diferencia porque el original redondea por cliente a 3
-     decimales antes de sumar. Las tolerancias se pactan con negocio **antes** de convertir.
-   - (Opcional) `validation/01_reconciliacion.sql`: los 10 controles de Oracle (facturación al céntimo, jerarquía
-     `CONNECT BY` 450/60/3).
-
-### Parada 3 · Oracle: traducir no es migrar (6 min)
-
-1. **El original (1,5 min).** `source/oracle_cursor_reescritura/11_pkg_bonos_fidelizacion.sql`: `FOR r IN c_cli LOOP`
-   recorre los clientes uno a uno; dentro, tres `SELECT … INTO` y un `UPDATE`/`INSERT` (cuatro viajes a la base de
-   datos por cliente) y un `COMMIT` cada 500. En un motor distribuido, ir fila a fila es lo peor que se puede hacer.
-2. **Lo que ha hecho Genie con la skill (1,5 min).** Pestaña (c): diff del proyecto `CURSOR - Oracle bonos (con skill)`:
-   CTEs con los agregados por cliente, un `CASE` con las mismas reglas en el mismo orden y un único `MERGE`. Abre
-   `skills/migracion-oracle/SKILL.md`, §4.b: lo ha hecho así porque la skill lo exige. Si tienes la captura del
-   proyecto *sin skill* con un bucle, enséñala: es el "antes".
-3. **Medirlo (2 min).** Pestaña (e): `04_DEMO_EN_VIVO.sql`. Cursor dentro de cada sentencia y **Cmd+Shift+Enter**:
-   - PASO 1: vacía la tabla de resultados de la versión A (1 s).
-   - **PASO 2**: llama a la **traducción literal** con **10 clientes**: **~25–35 s** (unos 3 s por cliente).
-   - **PASO 3**: llama a la **versión reescrita** (la de Genie) con **los 4.550 clientes**: **~3–6 s**.
-   - PASO 4: dos números iguales → mismo resultado.
-   - La cuenta: la literal, para 4.550 clientes, serían unas 3 horas.
-4. **Mensaje (1 min).** Mismo resultado, órdenes de magnitud de diferencia. En Oracle procedural se reescribe en
-   conjuntos y se vuelve a probar; se pone como regla en la skill, cada paquete PL/SQL se revisa y se presupuesta.
-
-Mediciones de referencia (serverless, nov-2026): literal 110–115 s con 50 clientes y 30–33 s con 10; reescrita
-2,8–5,5 s con 4.550; resultados idénticos en todos los casos.
-
----
-
-## 5. Si algo va mal
-
-| Problema | Qué hacer |
+| Campo | Qué haces exactamente |
 |---|---|
-| No aparece **Migration project** en + New | Activa la preview y comprueba Genie Code (sección 2.1). Mientras, las paradas 2 y 3 funcionan solo con el SQL Editor |
-| *Analyze* tarda más de 3 min | Sigue con Lineage y Report del proyecto BACKUP |
-| *Convert* en cola más de 4 min | Normal en el primer lote del día: enseña el BACKUP y vuelve |
-| Conversión en rojo | Abre el motivo y relanza Convert de ese fichero |
-| Aviso de YAML en la skill | El bloque `---` está mal: entrecomilla la `description` (un `: ` sin comillas rompe el parseo) |
-| La skill no se aplica | Settings → Skills: activada y sin aviso; el fichero se llama exactamente `SKILL.md` |
-| Error al ejecutar código convertido | **Diagnose error** (Genie Code): propone el arreglo y pide permiso antes de aplicarlo |
-| `TRANSACTION_NOT_SUPPORTED` | `BEGIN ATOMIC` exige catalog commits: `setup/02_…` y `setup/04_…` |
-| `LATERAL_COLUMN_ALIAS_IN_GROUP_BY` | Alias laterales con `GROUP BY ALL`: usa `GROUP BY` explícito |
+| **Project name** | Borra lo que haya y escribe: `CURSOR - Oracle bonos (sin skill)` |
+| **Save project in** | Clic en el icono 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → clic en `proyectos` → **Select** |
+| **Source → Code type** | Abre el desplegable y elige `Oracle` |
+| **Source → Files** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `source` → clic **una vez** en la **carpeta** `oracle_cursor_reescritura` (no entres dentro ni elijas un fichero) → **Select** |
+| **Target → Code type** | Abre el desplegable y elige `DBSQL` (**no** Notebooks) |
+| **Target → carpeta de salida** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `converted` → clic en `cursor_sin_skill` → **Select** |
 
-## 6. Después (reset)
+✅ Revisa antes de seguir: el nombre está bien escrito, Source = `Oracle` con la carpeta `oracle_cursor_reescritura`, Target =
+`DBSQL` con la carpeta `converted/cursor_sin_skill`.
 
-- Borra el proyecto en vivo y la carpeta `converted/vivo_td`.
-- Quita las skills: `setup/skill_off.sh`.
-- Para volver a dejar el cursor como estaba: ejecuta `rewrite_oracle_cursor/02_reescritura_set_based.sql`.
-- Para reconstruirlo todo desde cero: repite la sección 2.3 (los scripts son idempotentes).
+☐ 🖱 Abajo a la derecha del diálogo, clic en **Create project**.
+✅ Se abre el proyecto con 1 fichero: `11_pkg_bonos_fidelizacion.sql`.
+
+☐ 🖱 Clic en **Convert all**. Espera unos **2–4 min**. Puedes ir haciendo otra cosa en otra pestaña.
+✅ Todos los ficheros de la lista pasan a convertidos (en verde o con check).
+⚠️ Si alguno sale en rojo: clic en ese fichero → lee el motivo → clic en **Convert** solo para ese fichero.
+
+☐ 🖱 En la lista de ficheros del proyecto, clic en `11_pkg_bonos_fidelizacion.sql`. Se abre el **diff**: a la izquierda o en rojo está el
+original, y a la derecha o en verde lo que propone Genie.
+
+☐ 🖱 **Solo mira** el código verde. ¿Genie ha generado un bucle? Busca con Cmd+F `FOR`, `WHILE` y `LOOP`.
+- **Sí hay bucle** → haz una captura (Cmd+Shift+4 y arrastra sobre el bucle). Renómbrala en el escritorio como
+  `cursor_sin_skill.png`. Es el "antes" que enseñarás.
+- **No hay bucle** (ya ha hecho conjuntos) → no pasa nada. En directo dirás "a veces acierta sin reglas, pero no lo
+  puedes dejar al azar en 400 paquetes".
+
+☐ 🖱 **No pulses Accept** aquí. Cierra el diff.
+
+### 2.5 · Crear el proyecto CURSOR con skill (el "después") · ≈5 min
+
+☐ 💻 Activa la skill desde la terminal:
+```bash
+setup/skill_on.sh oracle
+```
+✅ La terminal dice `Skill migracion-oracle INSTALADA en /Users/<tu-usuario>/.assistant/skills/migracion-oracle/SKILL.md`.
+
+☐ 🖱 Comprueba que Genie Code la ve:
+1. arriba a la derecha, clic en el icono de **Genie Code**;
+2. clic en ⚙ **Settings** → **Skills**. Si ya estaba abierto, ciérralo y ábrelo para que se refresque.
+
+✅ Aparece `migracion-oracle` y **no** sale el aviso amarillo *"This skill's YAML frontmatter could not be parsed"*.
+
+☐ 🖱 Crea el proyecto:
+1. en el menú de la izquierda, clic en **Workspace** (así empiezas desde la página del workspace);
+2. arriba a la izquierda, clic en **+ New**;
+3. en el desplegable, clic en **Migration project**. Se abre un diálogo.
+
+☐ 🖱 Rellena el diálogo campo a campo:
+
+| Campo | Qué haces exactamente |
+|---|---|
+| **Project name** | Borra lo que haya y escribe: `CURSOR - Oracle bonos (con skill)` |
+| **Save project in** | Clic en el icono 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → clic en `proyectos` → **Select** |
+| **Source → Code type** | Abre el desplegable y elige `Oracle` |
+| **Source → Files** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `source` → clic **una vez** en la **carpeta** `oracle_cursor_reescritura` (no entres dentro ni elijas un fichero) → **Select** |
+| **Target → Code type** | Abre el desplegable y elige `DBSQL` (**no** Notebooks) |
+| **Target → carpeta de salida** | Clic en 📁 → `Users` → `<tu-usuario>` → `migracion-partners` → `converted` → clic en `cursor` → **Select** |
+
+✅ Revisa antes de seguir: el nombre está bien escrito, Source = `Oracle` con la carpeta `oracle_cursor_reescritura`, Target =
+`DBSQL` con la carpeta `converted/cursor`.
+
+☐ 🖱 Abajo a la derecha del diálogo, clic en **Create project**.
+✅ Se abre el proyecto con 1 fichero: `11_pkg_bonos_fidelizacion.sql`.
+
+☐ 🖱 Clic en **Convert all**. Espera unos **2–4 min**. Puedes ir haciendo otra cosa en otra pestaña.
+✅ Todos los ficheros de la lista pasan a convertidos (en verde o con check).
+⚠️ Si alguno sale en rojo: clic en ese fichero → lee el motivo → clic en **Convert** solo para ese fichero.
+
+☐ 🖱 En la lista de ficheros del proyecto, clic en `11_pkg_bonos_fidelizacion.sql`. Se abre el **diff**: a la izquierda o en rojo está el
+original, y a la derecha o en verde lo que propone Genie.
+
+☐ 🖱 Comprueba estas tres cosas en el código verde. Usa Cmd+F para buscar:
+1. **no** hay `FOR … DO`, `WHILE` ni `LOOP`;
+2. **sí** hay bloques `WITH`, un `CASE` y **un solo `MERGE`**;
+3. el procedimiento se llama exactamente `migracion_dwh.dwh_core.pkg_bonos_p_recalcula_bonos`. Busca
+   `CREATE OR REPLACE PROCEDURE`. Si tiene otro nombre, **apúntalo en un papel**.
+
+⚠️ Si hay bucle aunque tenga la skill: **no** pulses Accept. Salta al final del paso 2.6, al punto "Genie generó un bucle".
+
+☐ 🖱 Pulsa **Accept** en el diff. Así el fichero convertido se queda con el código de Genie.
+
+### 2.6 · Desplegar el cursor de Genie y comprobar que da lo mismo · ≈5 min
+
+☐ 🖱 Abre el fichero convertido en el SQL Editor:
+1. menú de la izquierda → **Workspace**;
+2. `Users` → `<tu-usuario>` → `migracion-partners` → `converted` → `cursor`;
+3. clic en el fichero que hay dentro.
+
+☐ 🖱 Arriba, en el desplegable de compute, elige **tu SQL warehouse serverless**. Después clic en **Run all**.
+
+Esto **no calcula bonos**: solo crea o reemplaza el procedimiento con el código de Genie.
+✅ Termina sin error en rojo.
+⚠️ Si sale error:
+1. clic en **Diagnose error**;
+2. lee el arreglo que propone;
+3. **Accept all**;
+4. **Run all** otra vez.
+
+☐ 🖱 Abre el script de la medición:
+1. menú de la izquierda → **Workspace**;
+2. `Users` → `<tu-usuario>` → `migracion-partners` → `rewrite_oracle_cursor`;
+3. clic en `04_DEMO_EN_VIVO.sql`;
+4. arriba, elige el warehouse **tu SQL warehouse serverless**.
+
+☐ 🖱 Si en el paso 2.5 apuntaste un nombre de procedimiento distinto, cámbialo en la línea del **PASO 3**:
+`CALL migracion_dwh.dwh_core.pkg_bonos_p_recalcula_bonos('202609');`. Guarda con Cmd+S.
+
+☐ 🖱 Ejecuta los cuatro pasos uno a uno. Para cada uno, pon el cursor del ratón **dentro** de la sentencia y pulsa
+**Cmd+Shift+Enter**:
+
+| Qué sentencia | Qué tiene que salir |
+|---|---|
+| PASO 1 · `TRUNCATE TABLE …bono_fidelizacion_literal;` | Tarda 1 s |
+| PASO 2 · `CALL …pkg_bonos_p_recalcula_bonos_literal('202609', 10);` | ✅ Tarda unos **25–35 s** |
+| PASO 3 · `CALL …pkg_bonos_p_recalcula_bonos('202609');` | ✅ Tarda unos **3–6 s** |
+| PASO 4 · `SELECT COUNT(*) AS clientes_con_bono_en_A …` | ✅ **Dos números iguales** (por ejemplo `6 | 6`) |
+
+☐ Decide qué versión usas en la demo:
+- **Los dos números son iguales** → perfecto. En la demo se ejecuta la versión de Genie.
+- **Son distintos** → Genie ha cambiado la lógica. Restaura la versión buena del repo:
+  1. 🖱 **Workspace** → `migracion-partners` → `rewrite_oracle_cursor` → `02_reescritura_set_based.sql`;
+  2. elige el warehouse → **Run all**;
+  3. vuelve a `04_DEMO_EN_VIVO.sql` y repite los PASOS 1 a 4. Ahora tienen que salir iguales.
+  
+  En la demo, si quieres, lo cuentas: "por esto siempre se reconcilia".
+- **Genie generó un bucle incluso con la skill** → no despliegues lo de Genie:
+  1. 🖱 **Workspace** → `migracion-partners` → `rewrite_oracle_cursor` → `02_reescritura_set_based.sql`;
+  2. elige el warehouse → **Run all**;
+  3. comprueba con los PASOS 1 a 4 de `04_DEMO_EN_VIVO.sql` que salen iguales.
+
+☐ 💻 Apaga las skills (en directo pondrás la de Teradata):
+```bash
+setup/skill_off.sh
+```
+✅ La terminal dice `Skill … QUITADA …` y `Hecho.`
+
+### 2.7 · Ensayo (si te da tiempo) · ~45 min
+
+Haz la **PARTE 4** entera con el cronómetro del móvil, diciendo las frases en voz alta.
+
+### 2.8 · Al terminar la preparación · 1 min
+
+💻 En la terminal, para dejarlo listo para el día de la demo. Quita las skills y vacía lo que crea la demo:
+```bash
+setup/preparar_demo.sh
+```
+✅ Termina con `LISTO PARA EMPEZAR`.
+
+🖱 Si hiciste el ensayo, borra el proyecto que creaste en vivo, `Migracion - EDW Marketing (Teradata a DBSQL) - vivo`:
+1. **Workspace** → `Users` → `<tu-usuario>` → `migracion-partners` → `proyectos`;
+2. clic derecho en ese proyecto → **Move to trash**.
+
+**No** borres ENSAYO, BACKUP ni los dos CURSOR.
+
+
+---
+
+## PARTE 3 · EL DÍA DE LA DEMO, ANTES DE EMPEZAR
+
+### 3.1 · 30 min antes · Dejarlo listo (1 comando)
+
+☐ 🖱 Entra en el workspace.
+
+☐ 💻 Ejecuta el script de preparación (≈1 min). Hace cuatro cosas:
+- arranca el warehouse;
+- quita las skills;
+- vacía lo que crea el paso 5;
+- comprueba que están los datos.
+
+```bash
+cd <carpeta-del-repo> && export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
+setup/preparar_demo.sh
+```
+✅ Seis líneas con valores (por ejemplo `clientes staging Oracle (5000) | 5000`) y al final `LISTO PARA EMPEZAR`.
+⚠️ Si dice `ATENCION: falta algo` → `setup/recrear_todo.sh --solo-datos` (15–20 min) con tiempo.
+
+☐ 🖱 Zoom del navegador al **125 %** (Cmd y +). Cierra el correo y Slack, o ponlos en No molestar.
+
+### 3.2 · 15 min antes · Abrir las 10 pestañas
+
+Abre estas pestañas **en este orden**. Así en la demo solo vas una a la derecha cada vez:
+
+**Cómo se abre cada tipo de pestaña** (Cmd+T para una pestaña nueva y pega la URL del workspace,
+`<url-del-workspace>`):
+- **Un fichero `.sql` en el SQL Editor:**
+  1. menú de la izquierda, **Workspace**;
+  2. **Users** → `<tu-usuario>` → `migracion-partners` → la carpeta que toque (por ejemplo `medir`);
+  3. clic en el fichero;
+  4. se abre en el editor; arriba, en el desplegable de compute, elige **tu SQL warehouse serverless**.
+- **Una carpeta:** menú de la izquierda, **Workspace** → **Users** → `<tu-usuario>` → `migracion-partners` → navega hasta la carpeta y quédate ahí sin abrir ningún fichero.
+- **Un Migration Project:** **Workspace** → `migracion-partners` → `proyectos` → clic en el proyecto.
+
+| Pestaña | Qué abres | Para qué paso |
+|---|---|---|
+| **(1)** | SQL Editor con `migracion-partners/medir/01_MEDIR_EN_VIVO.sql`. Arriba, warehouse = tu SQL warehouse serverless | Paso 1 |
+| **(2)** | Workspace → carpeta `migracion-partners/source/teradata_edw_marketing` | Paso 2 |
+| **(3)** | Workspace → carpeta `migracion-partners/proyectos` (aquí crearás el proyecto en vivo) | Paso 2 |
+| **(4)** | Proyecto `BACKUP - Teradata EDW (con skill)` | Paso 3 |
+| **(5)** | Proyecto `ENSAYO - Teradata EDW (sin skill)` | Paso 3 |
+| **(6)** | Workspace → `source/oracle_cursor_reescritura/11_pkg_bonos_fidelizacion.sql` | Paso 4 |
+| **(7)** | Proyecto `CURSOR - Oracle bonos (con skill)`, con el diff abierto | Paso 4 |
+| **(8)** | SQL Editor con `rewrite_oracle_cursor/04_DEMO_EN_VIVO.sql`, warehouse elegido | Paso 4 |
+| **(9)** | SQL Editor con `mover/01_MOVER_EN_VIVO.sql`, warehouse elegido | Paso 5 |
+| **(10)** | SQL Editor con `validation/03_reconciliacion_teradata.sql`, warehouse elegido | Paso 5 |
+
+Además, en el portátil:
+- ☐ Finder abierto en `<carpeta-del-repo>/skills/migracion-teradata/`, para subir `SKILL.md` en directo.
+- ☐ La captura `cursor_sin_skill.png` en el escritorio, si la hiciste.
+- ☐ Una terminal con el `cd` y el `export` de la PARTE 1 (paso 1.1) ya hechos. Es tu plan B para la skill: `setup/skill_on.sh teradata`.
+
+☐ **Calentamiento** (evita la primera consulta lenta):
+- 🖱 en la pestaña (1), pon el cursor en el `SELECT` del PASO 1.3 y pulsa **Cmd+Shift+Enter**;
+- ✅ sale una tabla de objetos con consultas;
+- **no** ejecutes nada de las pestañas (8) ni (9).
+
+---
+
+## PARTE 4 · LA DEMO (40 min)
+
+**Para ejecutar una sentencia SQL:** pon el cursor del ratón **dentro** de la sentencia y pulsa **Cmd+Shift+Enter**.
+Así se ejecuta solo esa sentencia.
+
+**Los estados de producto (GA, Beta) cuéntalos solo en la parte de roadmap**, y compruébalos antes en la
+documentación de Databricks, porque cambian.
+
+### Entrada (slides) (3 min) · ⏰ min 0 → 3
+
+📽 Slide: *divisor "Una primera oleada de punta a punta"*
+🗣 "Ahora vamos a ver una migración de verdad: una primera oleada de punta a punta, con código realista y datos
+sintéticos. La empresa es ficticia, pero el código es como el que os vais a encontrar."
+
+📽 Slide: *mapa de los cinco pasos*
+🗣 "Lo vamos a hacer en cinco pasos, que son los mismos que haríais en un cliente:
+- **uno, medir**: qué hay en el origen y qué va primero;
+- **dos, mapear**: qué depende de qué;
+- **tres, convertir** con las reglas del cliente;
+- **cuatro, reescribir** lo que va fila a fila, que es donde se van los presupuestos;
+- **y cinco, mover los datos y probar** que da lo mismo que el origen.
+
+Hay dos orígenes: un EDW de marketing en **Teradata**, que es el caso fácil, y un DWH de facturación en **Oracle
+PL/SQL**, que es el difícil."
+
+📽 Slide: *equivalencias origen → Databricks*
+🗣 "Antes de entrar, el mapa mental de dónde va cada cosa:
+- las tablas, a Delta en Unity Catalog;
+- el SQL, a Databricks SQL;
+- las macros y los procedimientos, a procedimientos SQL;
+- las tablas volátiles y los UPDATE FROM, a subconsultas y MERGE;
+- los cursores, a SQL en conjuntos;
+- y BTEQ y el scheduler de Oracle **no se convierten: se rediseñan como Lakeflow Jobs**."
+
+📽 Slide: *planificar la migración*
+🗣 "Y todo empieza por medir. Vamos al workspace."
+
+---
+
+### PASO 1 · MEDIR (5 min) · ⏰ min 3 → 8 · Pestaña (1)
+
+🖱 Ve a la **pestaña (1)**: SQL Editor con `medir/01_MEDIR_EN_VIVO.sql`.
+
+🗣 "Antes de convertir nada hay que saber qué hay. Para eso uso dos fuentes:
+- **el código**, para ver cuánto hay y lo difícil que es;
+- **el uso**, para ver qué se consulta de verdad y quién lo consulta.
+
+He subido el código legacy a un volumen de Unity Catalog y lo voy a analizar con SQL."
+
+#### Paso 1.1 · Inventario del código (1,5 min)
+
+🖱 Cursor dentro del `CREATE OR REPLACE TABLE … inventario_codigo` (debajo de `-- PASO 1.1`) → **Cmd+Shift+Enter**.
+✅ Tarda unos **10 s** y no devuelve tabla.
+
+🗣 (mientras corre) "Esto lee cada fichero de código con `read_files` y cuenta lo que encarece una migración:
+- cursores y bucles;
+- SQL dinámico;
+- dependencias de sistema, como el scheduler o el envío de correos;
+- sintaxis propietaria;
+- comandos BTEQ."
+
+🖱 Cursor dentro del `SELECT dialecto, fichero, lineas…` de justo debajo → **Cmd+Shift+Enter**.
+✅ Sale una tabla de 21 ficheros. Señala estas filas con el ratón:
+- `06_pkg_facturacion.sql`: **4** bucles o cursores, **3 · ALTA**;
+- `11_pkg_bonos_fidelizacion.sql`: **4** bucles o cursores, **3 · ALTA**;
+- `cadena_mensual_marketing.btq`: **11** comandos BTEQ, **4 · REDISENAR**;
+- las de Teradata: casi todas **1 · BAJA** o **2 · MEDIA**.
+
+🗣 "La complejidad **se mide, no se opina**. Estos pesos son orientativos y se ajustan con el cliente, pero son la base
+para presupuestar: no es lo mismo una vista que un paquete con cuatro cursores."
+
+#### Paso 1.2 · Por dialecto (0,5 min)
+
+🖱 Cursor en el `SELECT dialecto, COUNT(*) AS ficheros…` (debajo de `-- PASO 1.2`) → **Cmd+Shift+Enter**.
+✅ ORACLE PL/SQL tiene una puntuación de unos **104**; TERADATA, de unos **14**.
+
+🗣 "Primera lección: **no todos los orígenes cuestan lo mismo**. El Oracle procedural pesa unas siete veces más que el
+Teradata, con más o menos el triple de líneas."
+
+#### Paso 1.3 · Uso real (1 min)
+
+🖱 Cursor en el `SELECT plataforma, objeto, consumidor…` (debajo de `-- PASO 1.3`) → **Cmd+Shift+Enter**.
+✅ Arriba del todo sale `EDW_MKT.V_CLIENTE_VIGENTE`, con unas **26.000** consultas y **140** usuarios (BI, Power BI).
+
+🗣 "Esto son 90 días del log de consultas del origen. En un cliente lo sacáis de DBQL en Teradata, de AWR o V$SQL en
+Oracle, o de `query_history` en Snowflake. Fijaos: las vistas de marketing las consulta el BI todo el día, con 140
+usuarios. Eso es valor visible."
+
+#### Paso 1.4 · Oleadas por dominio (1,5 min)
+
+🖱 Cursor en la `WITH obj AS (…` larga (debajo de `-- PASO 1.4`) → **Cmd+Shift+Enter**.
+✅ Dos filas:
+- `Teradata · EDW marketing` | 0 ficheros de complejidad alta | **OLEADA 1 · convertir con skill y probar paridad** | Redisenar como Lakeflow Jobs
+- `Oracle · DWH facturacion` | 4 ficheros de complejidad alta | **OLEADA 2+ · piloto de reescritura (cursor)…** | Redisenar como Lakeflow Jobs
+
+🗣 "Y aquí cruzo código y uso:
+- **Marketing en Teradata** no tiene nada de complejidad alta y lo usa mucha gente: es la **primera oleada**. Valor
+  rápido y poco riesgo.
+- **Facturación en Oracle** tiene cuatro ficheros con lógica procedural: va después. Antes hago un **piloto con el
+  patrón más difícil**, el cursor, que veremos en el paso cuatro.
+- **La orquestación**, en los dos casos, se rediseña. No se convierte."
+
+#### Paso 1.5 · Lo que no se migra (0,5 min)
+
+🖱 Cursor en el último `SELECT i.dialecto, o AS objeto…` (debajo de `-- PASO 1.5`) → **Cmd+Shift+Enter**.
+✅ Una fila: `EDW_MKT.V_TOP_CAMPANAS_CANAL`.
+
+🗣 "Y esta vista no la ha consultado nadie en 90 días. **Lo que nadie usa, no se migra**: se retira. Cada objeto que
+quitáis es dinero que el cliente se ahorra. Vale, ya sé qué va en la primera oleada. Ahora quiero ver sus
+dependencias."
+
+> **Si vas tarde:** sáltate el 1.2 y el 1.5. Dilo de palabra.
+
+---
+
+### PASO 2 · MAPEAR (5 min) · ⏰ min 8 → 13 · Pestañas (2) y (3)
+
+#### Paso 2.1 · El código legacy (1 min)
+
+🖱 **Pestaña (2)**: carpeta `source/teradata_edw_marketing`. Abre `01_ddl_edw_mkt.sql`.
+🗣 "Esto es Teradata de verdad: `MULTISET`, `FALLBACK`, `PRIMARY INDEX`, `PARTITION BY RANGE_N`, `COLLECT STATISTICS`."
+
+🖱 Vuelve atrás y abre `03_m_carga_uso_mensual.sql`.
+🗣 "Una **macro** con parámetros, `ZEROIFNULL`, y fechas con `FORMAT`."
+
+🖱 Vuelve atrás y abre `05_sp_segmentacion_valor.sql`.
+🗣 "Un procedimiento con `QUANTILE`, `ACTIVITY_COUNT` y un `EXIT HANDLER`."
+
+#### Paso 2.2 · Crear el proyecto (1 min)
+
+🖱 **Pestaña (3)** → arriba a la izquierda, **+ New** → **Migration project**. Rellena:
+
+| Campo | Qué pones |
+|---|---|
+| Project name | `Migracion - EDW Marketing (Teradata a DBSQL) - vivo` |
+| Save project in | 📁 `migracion-partners` → `proyectos` |
+| Source → Code type | `Teradata` |
+| Source → Files | 📁 `migracion-partners` → `source` → **carpeta** `teradata_edw_marketing` |
+| Target → Code type | `DBSQL` |
+| Target → carpeta | 📁 `converted` → `vivo_td` |
+
+🗣 (mientras rellenas) "Le digo de dónde viene el código, que es Teradata, y adónde va, que es Databricks SQL. Fijaos en
+lo que dice el diálogo: *your source files never change*. El código original no se toca nunca."
+
+🖱 **Create project**.
+✅ Se abre el proyecto con los 6 ficheros.
+
+#### Paso 2.3 · Analyze (1,5 min)
+
+🖱 **Analyze all**.
+🗣 (mientras espera, 1–1,5 min) "Ahora parsea cada sentencia: mira qué objetos crea cada script, cuáles lee, calcula
+las dependencias y propone un orden de migración. Es lo que antes hacía un equipo a mano con un Excel durante
+semanas."
+
+⚠️ Si a los 2 min no ha terminado: 🖱 **pestaña (4)** BACKUP → **Lineage**.
+🗣 "Os lo enseño en el que tengo preparado, es lo mismo."
+
+#### Paso 2.4 · Lineage y Report (1,5 min)
+
+🖱 Abre **Lineage**.
+🗣 (señalando) "El `01`, que son las tablas, alimenta a todo. El `02`, la vista de cliente vigente, lo leen el `03` y el
+`05`. El `06` lee el `04`. Esto es el input del plan de oleadas: **qué se migra junto y en qué orden**."
+
+🖱 Abre **Report**.
+🗣 "Y el informe: el porcentaje de sentencias analizadas y un aviso importante. Hay objetos que no crea ningún script,
+las tablas de staging. Eso es **la carga de datos**, que tiene que existir antes, y la haremos en el paso cinco. Esto
+se exporta con Export y se lo lleváis al cliente."
+
+> **Si vas tarde:** sáltate el 2.1 y enseña solo el `05`.
+
+---
+
+### PASO 3 · CONVERTIR CON REGLAS PROPIAS (10 min) · ⏰ min 13 → 23
+
+📽 (Opcional, 30 s) Slide de *convertir y comparar*. 🗣 "Elegir, convertir y comparar: el equipo aprueba cada conversión." Vuelve al
+navegador.
+
+#### Paso 3.1 · Lanzar la conversión (1 min)
+
+🖱 En el proyecto en vivo, marca las casillas de `02_v_cliente_vigente`, `03_m_carga_uso_mensual` y
+`05_sp_segmentacion_valor` → **Convert selected**.
+🗣 "Convierto un lote pequeño, como haríais en la primera semana de un proyecto. Por debajo, Genie Code lanza agentes
+en paralelo. Cada uno convierte su fichero, lo **compila contra Databricks**, compara la intención con el original y,
+si algo falla, se corrige. Tarda unos minutos. Mientras, os enseño uno que dejé convertido."
+
+#### Paso 3.2 · Mientras espera: el "antes" sin reglas (2 min)
+
+🖱 **Pestaña (5)** ENSAYO (sin skill) → clic en el `05_sp_segmentacion_valor` convertido. Se abre el diff: rojo es el
+original, verde lo que propone Genie.
+🗣 (señalando)
+- "`QUANTILE(10, …)` lo ha pasado a `ntile`, que es lo que hace lo mismo en Databricks."
+- "La macro, en el `03`, pasa a `CREATE PROCEDURE … LANGUAGE SQL`."
+- "Pero mirad los nombres: `EDW_MKT.SEGMENTO_VALOR`, en **dos partes**. En Unity Catalog eso no existe: necesito
+  catálogo, esquema y tabla. La conversión es correcta, pero **no sigue los estándares del cliente**. Para eso están
+  las skills."
+
+#### Paso 3.3 · Instalar la skill en directo (2 min)
+
+🖱 Arriba a la derecha, **Genie Code** → ⚙ **Settings** → **Skills** → **+ Add skill** → en el Finder elige
+`<carpeta-del-repo>/skills/migracion-teradata/SKILL.md` → **Abrir**.
+✅ Aparece `migracion-teradata`, **sin** aviso amarillo de YAML.
+⚠️ Si sale el aviso o falla: en la terminal, `setup/skill_on.sh teradata`.
+🗣 "Lo digo por línea de comandos, que es como se hace en un equipo."
+
+🖱 Abre el `SKILL.md` (clic en la skill, o enséñalo en el Finder con la vista previa).
+🗣 "Una skill es un fichero de texto con reglas.
+- Arriba, el `name` y la `description`: Genie decide **cuándo** usarla leyendo la descripción.
+- Debajo, las reglas: nombres de tres partes en `migracion_dwh`, macro a procedimiento, volátil a subconsulta, UPDATE
+  FROM a MERGE, QUANTILE a NTILE.
+
+Cómo se trabaja en un proyecto: conviertes una muestra, miras qué errores se repiten, escribes **una regla por cada
+error** y reconviertes solo lo afectado. La skill es **el conocimiento del partner** y se reutiliza en cada cliente."
+
+#### Paso 3.4 · Revisar lo convertido en vivo y reconvertir (3 min)
+
+🖱 Vuelve al **proyecto en vivo**.
+✅ Los 3 ficheros han terminado.
+⚠️ Si no han terminado: 🖱 pestaña (4) BACKUP → `05`.
+🗣 "Este ya está con la skill."
+
+🖱 Clic en el `05` convertido → mira el diff → **Accept**.
+🗣 "Leo la propuesta y la juzgo. El partner es quien aprueba. Si no pulso Accept, no se aplica."
+
+🖱 Marca solo `05_sp_segmentacion_valor` → **Convert selected**. Ahora se convierte con la skill, en segundo plano.
+
+#### Paso 3.5 · El "después" con reglas (2 min)
+
+🖱 **Pestaña (4)** BACKUP (con skill) → `05` convertido.
+✅ Los nombres salen como `migracion_dwh.edw_mkt.segmento_valor`.
+🗣 "Y así queda con la skill: tres partes y los estándares del cliente aplicados en cada fichero. Esto no lo tiene que
+recordar nadie: lo aplica la herramienta siempre. Lo que estamos reconvirtiendo en vivo quedará igual. Ahora vamos al
+caso difícil."
+
+> **Si vas tarde:** sáltate el 3.2 y enseña directamente el BACKUP (3.5) después de instalar la skill.
+
+---
+
+### PASO 4 · REESCRIBIR LA LÓGICA FILA A FILA (5 min) · ⏰ min 23 → 28
+
+#### Paso 4.1 · El original (1 min) · Pestaña (6)
+
+🖱 **Pestaña (6)**: `11_pkg_bonos_fidelizacion.sql`. Señala `FOR r IN c_cli LOOP`.
+🗣 "Esto es Oracle de toda la vida: un cursor que recorre los clientes **uno a uno**. Dentro hay tres `SELECT … INTO` y
+un UPDATE o INSERT por cliente, cuatro viajes a la base de datos por cliente, y un COMMIT cada 500. En Oracle
+funcionaba. En un motor distribuido, ir fila a fila es lo peor que se puede hacer."
+
+#### Paso 4.2 · Lo que hizo Genie con la skill de Oracle (1 min) · Pestaña (7)
+
+🖱 **Pestaña (7)**: diff del proyecto `CURSOR - Oracle bonos (con skill)`.
+🗣 (señalando) "Genie no lo ha traducido: lo ha **reescrito**.
+- Unos `WITH` que calculan de golpe los agregados de todos los clientes.
+- Un `CASE` con las mismas reglas de negocio, en el mismo orden.
+- **Un único MERGE**.
+
+Lo ha hecho así porque la skill de Oracle tiene una regla, la 4.b, que lo obliga."
+
+Si tienes la captura `cursor_sin_skill.png`, enséñala.
+🗣 "Y así salió sin la skill: con el bucle."
+
+#### Paso 4.3 · Medirlo (2,5 min) · Pestaña (8)
+
+🖱 **Pestaña (8)**: `04_DEMO_EN_VIVO.sql`.
+
+🖱 Cursor en el `TRUNCATE` (PASO 1) → **Cmd+Shift+Enter**.
+✅ 1 s.
+🗣 "Vacío los resultados de la versión literal."
+
+🖱 Cursor en el `CALL …_literal('202609', 10)` (PASO 2) → **Cmd+Shift+Enter**.
+✅ **Unos 25–35 s.** Habla mientras.
+🗣 "Ésta es la **traducción literal**: el mismo bucle, pasado tal cual a Databricks. Compila y da el resultado bueno.
+Pero solo le he pedido **10 clientes**. Cada vuelta lanza tres consultas y un MERGE, unos 3 segundos por cliente.
+Para los 4.550 clientes serían unas **tres horas**."
+
+🖱 Cursor en el `CALL migracion_dwh.dwh_core.pkg_bonos_p_recalcula_bonos('202609')` (PASO 3) → **Cmd+Shift+Enter**.
+✅ **Unos 3–6 s.**
+🗣 "Y ésta es la reescrita, con **los 4.550 clientes**: unos segundos."
+
+🖱 Cursor en el `SELECT COUNT(*) AS clientes_con_bono_en_A…` (PASO 4) → **Cmd+Shift+Enter**.
+✅ **Dos números iguales**, por ejemplo `6 | 6`.
+🗣 "Y da **exactamente lo mismo**."
+
+#### Paso 4.4 · Mensaje (0,5 min)
+
+🗣 "Mismo resultado, órdenes de magnitud de diferencia. En Oracle procedural **no se traduce: se reescribe en
+conjuntos y se vuelve a probar**. Lo convertís en una regla de la skill, y cada paquete PL/SQL se revisa y se
+presupuesta aparte. Es justo lo que vimos al medir: facturación va en una oleada posterior, con un piloto como éste."
+
+> **Si vas tarde:** sáltate el 4.2 y cuéntalo de palabra mientras corre el PASO 2.
+
+---
+
+### PASO 5 · MOVER LOS DATOS Y PROBAR LA PARIDAD (8 min) · ⏰ min 28 → 36
+
+📽 Slide: *Lakeflow Connect* (30 s)
+🗣 "Para mover los datos, en producción tenéis Lakeflow Connect. Se conecta a la base de datos de origen y replica con
+CDC, de forma gestionada."
+
+📽 Slide: *Federation* (30 s)
+🗣 "Y mientras conviven origen y destino, con Lakehouse Federation consultáis el origen sin mover nada. En la demo hago
+la carga masiva inicial, que es lo que se hace siempre al principio: el origen exporta ficheros y yo los cargo."
+
+#### Paso 5.1 · Lo que ha llegado del origen (1 min) · Pestaña (9)
+
+🖱 **Pestaña (9)**: `mover/01_MOVER_EN_VIVO.sql`. Cursor en `LIST '/Volumes/…'` (PASO 5.1) → **Cmd+Shift+Enter**.
+✅ 5 carpetas: `campana`, `cliente_hist`, `contacto_campana`, `factura`, `uso_diario`.
+
+🖱 Cursor en `SELECT * FROM … manifiesto_extraccion` → **Cmd+Shift+Enter**.
+✅ 5 filas. Por ejemplo, `uso_diario` tiene **243.060** filas.
+🗣 "Son los extractos que ha dejado Teradata en la zona de aterrizaje, y su **manifiesto**: filas, una suma de control
+y un hash de todas las filas, **calculados en el origen** al exportar. Es lo que me va a decir si ha llegado todo."
+
+#### Paso 5.2 · Carga a Delta (2 min)
+
+🖱 Con el ratón, **selecciona** desde `CREATE SCHEMA IF NOT EXISTS migracion_dwh.edw_carga` hasta el final del último
+`COPY INTO … factura … ;`. Pulsa **Cmd+Enter**: ejecuta solo lo seleccionado.
+✅ Tarda unos **20–30 s** y termina sin error.
+⚠️ Si Cmd+Enter no ejecuta todo lo seleccionado: pon el cursor en cada sentencia y pulsa **Cmd+Shift+Enter** una a una.
+Son 11 sentencias, de unos 3 s cada una.
+🗣 (mientras corre) "Creo las tablas destino con el DDL ya convertido y cargo con `COPY INTO`, con los tipos explícitos.
+Una cosa importante: `COPY INTO` es **idempotente**. Si lo relanzo, no duplica, porque solo carga los ficheros nuevos.
+En una migración se relanza mucho."
+
+#### Paso 5.3 · Controles de carga (1,5 min)
+
+🖱 Cursor en el `CREATE OR REPLACE TABLE … controles_carga` (PASO 5.3) → **Cmd+Shift+Enter**. Unos 5 s.
+
+🖱 Cursor en el `SELECT * FROM … controles_carga` → **Cmd+Shift+Enter**.
+✅ 5 filas, todas **OK**: las filas, las sumas y el hash coinciden con el origen.
+🗣 "Lo que hay en Delta contra lo que dice el origen: mismo número de filas, misma suma y **mismo hash de todas las
+filas**. No solo hay las mismas filas: son **las mismas filas**, valor a valor."
+
+#### Paso 5.4 · Paridad del código convertido (2,5 min) · Pestaña (10)
+
+🖱 **Pestaña (10)**: `validation/03_reconciliacion_teradata.sql` → **Run** (o Cmd+Shift+Enter dentro de la consulta).
+✅ 10 filas: **9 `OK`** y **1 `OK (tolerancia)`**, la de `uso_mensual 202609: GB totales` (120.914,8 frente a
+120.914,9).
+🗣 "Y ahora lo que de verdad le importa al negocio: **¿da lo mismo?**. Cada control compara un objeto convertido con
+un cálculo independiente sobre los datos: la vista de cliente vigente, las ventas de campañas al céntimo, los
+deciles…
+- Nueve son exactos.
+- Uno está dentro de tolerancia: una décima de GB, porque el original redondea cada cliente a tres decimales antes de
+  sumar.
+
+Las tolerancias se **pactan con negocio antes de convertir**, no después. La herramienta valida que el código
+compila; **la confianza la da reconciliar**."
+
+#### Paso 5.5 · La decisión (0,5 min) · Pestaña (9)
+
+🖱 Vuelve a la **pestaña (9)**. Cursor en el último `SELECT COUNT(*) AS controles_carga…` (PASO 5.5) →
+**Cmd+Shift+Enter**.
+✅ `5 | 5 | 0 | GO (si la paridad del paso 5.4 es 10/10)`.
+🗣 "Y así termina una primera oleada: con una decisión basada en evidencia.
+- **GO**: escalamos al siguiente dominio.
+- **AJUSTAR**: hay un KO con causa conocida y se corrige la regla.
+- **STOP**: hay un KO sin explicar y no se apaga el origen.
+
+Esto es lo que se vende: una primera oleada con una decisión al final."
+
+> **Si vas tarde:** sáltate el 5.1 (dilo de palabra) y el 5.5.
+
+---
+
+### Lo que viene y cierre (slides) (4 min) · ⏰ min 36 → 40
+
+📽 Slide: *tabla de estados* (2 min)
+🗣 "Lo que está disponible y lo que viene (estado a 2-dic-2026; compruébalo en la documentación antes de contarlo).
+- **Disponible**: la conversión de SQL a Databricks SQL desde siete data warehouses; Lakehouse Federation; y
+  Lakeflow Connect, incluidos los conectores de SQL Server, Oracle y Teradata.
+- **En Beta**: el análisis y el linaje que hemos visto, el destino a notebooks PySpark, T-SQL a pipelines de Lakeflow
+  e Informatica PowerCenter.
+- Y **vienen más orígenes de ETL**, sin fecha."
+
+📽 Las tres slides de roadmap de la herramienta (20 s cada una)
+🗣 "Las oleadas, en la herramienta." · "Varios dialectos de entrada y skills propias." · "Convierte, comprueba y
+revisa hasta pasar los controles."
+
+📽 Slide: *tres ideas* (1 min)
+🗣 "Si os quedáis con tres ideas:
+- **uno, sin big bang**: medir, elegir una primera oleada acotada y decidir con evidencia;
+- **dos, convertir con reglas propias**: las skills son vuestro conocimiento, reutilizable en cada cliente;
+- **y tres, la paridad se demuestra**: controles sobre los datos antes de escalar.
+
+Dejad las preguntas en el chat y las vemos ahora."
+
+Abre el turno de preguntas.
+
+---
+
+### Preguntas que probablemente te hagan (respuestas cortas)
+
+| Pregunta | Respuesta |
+|---|---|
+| ¿Qué orígenes soporta? | "Siete data warehouses: SQL Server, Synapse, Teradata, Oracle, Snowflake, Redshift y BigQuery. Informatica PowerCenter está en Beta." |
+| ¿Cómo se prueba que da lo mismo? | "Con controles como estos, que están en el kit: cada objeto convertido contra un cálculo independiente." |
+| ¿Cuánto cuesta migrar o cómo estimo? | "Midiendo, como en el paso uno: código por complejidad y uso real. Con eso se dimensionan las oleadas. Para el coste de destino, se dimensiona con el equipo de cuenta de Databricks." |
+| ¿Puedo repetir esta demo? | "Sí: github.com/antipodas/dwh-migration-databricks, con el código, las skills, los datos sintéticos y los controles." |
+
+---
+
+## PARTE 5 · SI ALGO FALLA
+
+| Qué pasa | Qué haces | Qué dices (si estás en directo) |
+|---|---|---|
+| No aparece **Migration project** en + New | Activa la preview: avatar (arriba a la derecha) → **Settings** → **Previews** → busca `Migration Projects` → *Migration Projects Experimental Features* en **On** → recarga la página (Cmd+R). Si sigue sin salir, haz los pasos 1, 4 y 5 solo con el SQL Editor, y los pasos 2 y 3 con capturas | "Os lo enseño con el proyecto ya preparado" |
+| *Analyze* tarda más de 3 min | Abre la pestaña (4) BACKUP → **Lineage** y **Report** | "Mientras termina, os lo enseño en el que dejé preparado: es exactamente lo mismo" |
+| *Convert* en cola más de 4 min | Pestaña (4) BACKUP → abre el `05` convertido | "El primer lote del día tarda en arrancar; aquí lo tenéis ya convertido" |
+| Un fichero sale en rojo al convertir | Clic en el fichero → lee el motivo → **Convert** de ese fichero otra vez | "Esto también pasa en proyectos reales: lee el motivo, corrige y relanza" |
+| Aviso de YAML al subir la skill | Usa el plan B: 💻 `setup/skill_on.sh teradata` | "La subo por línea de comandos, que es como se haría en un equipo" |
+| La skill no se aplica | Settings → Skills: debe estar activada, sin aviso, y el fichero debe llamarse exactamente `SKILL.md` | — |
+| Error al ejecutar código convertido | Pulsa **Diagnose error** → **Accept** | "Genie Code propone el arreglo y te pide permiso antes de aplicarlo" |
+| `TRANSACTION_NOT_SUPPORTED` | 💻 `setup/run.sh setup/02_activar_catalog_commits.sql setup/04_bonos_catalog_commits.sql` | — |
+| `TABLE_OR_VIEW_NOT_FOUND` (no encuentra `migracion_dwh.…`) | ¿Está corriendo `recrear_todo.sh`? Espera a que termine. Si no está corriendo, falta el catálogo: 💻 `setup/recrear_todo.sh --solo-datos` (15–20 min; conserva los proyectos) | — |
+| `COPY INTO` dice 0 filas | No has reseteado. En la terminal: `setup/preparar_demo.sh`. Después repite en la pestaña (9) los PASOS 5.2 y 5.3 | "Fijaos que no duplica: COPY INTO es idempotente" (¡aprovéchalo!) |
+| `read_files` falla en Medir | 🖱 `SELECT * FROM migracion_dwh.origen_meta.inventario_codigo;` (quedó guardada del ensayo) | — |
+| El warehouse no arranca | Usa cualquier otro warehouse serverless del workspace, o crea uno: SQL Warehouses → Create → Serverless, Small | "Dadme un segundo, arranco la computación" |
+
+**Si el día de la demo se han roto los datos y ya no tienes tiempo de rehacer los proyectos:**
+
+💻
+```bash
+setup/borrar_todo.sh --solo-datos && setup/recrear_todo.sh --solo-datos
+```
+Hace lo mismo que la PARTE 1, pero **no borra la carpeta ni los proyectos**. Tarda 15–20 min. Después ejecuta
+`setup/preparar_demo.sh`.

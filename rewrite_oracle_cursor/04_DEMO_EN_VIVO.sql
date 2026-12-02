@@ -5,7 +5,7 @@
 --   A) pkg_bonos_p_recalcula_bonos_literal -> traduccion literal preparada: el cursor copiado tal cual (bucle fila a fila)
 --      codigo: migracion-partners/rewrite_oracle_cursor/01_traduccion_literal.sql
 --   B) pkg_bonos_p_recalcula_bonos         -> reescrita en conjuntos (un unico MERGE).
---      Lo ideal: la version que genera Genie Migrate CON la skill migracion-dwh (regla 4.b), desplegada con este nombre.
+--      Lo ideal: la version que genera Genie Migrate CON la skill migracion-oracle (regla 4.b), desplegada con este nombre.
 --      Plan B: mi version, migracion-partners/rewrite_oracle_cursor/02_reescritura_set_based.sql
 --   Original Oracle: migracion-partners/source/oracle_cursor_reescritura/11_pkg_bonos_fidelizacion.sql
 --
