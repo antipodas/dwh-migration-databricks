@@ -77,3 +77,7 @@ Resultados medidos (nov-2026, Azure Databricks, catálogo `migracion_dwh`):
 Oracle 22 objetos UC desplegados sin editar · 10/10 controles · Teradata 10/10 controles (1 con tolerancia) ·
 cursor literal 115 s / 50 clientes vs set-based 4,6 s / 4.550 clientes, 25/25 idénticos.
 Todo es ficticio y sintético.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE). Copyright 2026 Pedro Algaba.
