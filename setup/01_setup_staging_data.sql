@@ -168,7 +168,7 @@ AS
 SELECT
   CAST(line_id AS BIGINT) + 900000000 AS request_id,  -- 'op', 'fs', 'st' and 'p' are hash seeds kept from the original Spanish script: changing them would change the generated porting data
   line_id,
-  element_at(array('MasOrange','Vodafone','Digi','Lowi','Simyo'), CAST(abs(xxhash64(line_id, 'op')) % 5 AS INT) + 1) AS target_operator,
+  element_at(array('Nordtel','Brisa Mobile','Kite','Lumo','Aurora Telecom'), CAST(abs(xxhash64(line_id, 'op')) % 5 AS INT) + 1) AS target_operator,
   date_add(DATE'2026-05-01', CAST(abs(xxhash64(line_id, 'fs')) % 180 AS INT)) AS request_date,
   element_at(array('REQUESTED','RETAINED','EXECUTED'), CAST(abs(xxhash64(line_id, 'st')) % 3 AS INT) + 1) AS status
 FROM dwh_migration.dwh_stg.stg_lines
