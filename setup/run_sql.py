@@ -1,8 +1,8 @@
-"""Ejecuta un fichero .sql (sentencias separadas por ';' a final de linea) en un SQL warehouse.
+"""Runs a .sql file (statements separated by ';' at the end of a line) on a SQL warehouse.
 
-Uso:
-    python run_sql.py <fichero.sql> --profile <perfil CLI> --warehouse <id del SQL warehouse>
-    (o variables de entorno PROFILE y WAREHOUSE)
+Usage:
+    python run_sql.py <file.sql> --profile <CLI profile> --warehouse <SQL warehouse id>
+    (or the PROFILE and WAREHOUSE environment variables)
 """
 import argparse
 import os
@@ -19,8 +19,8 @@ _CLOSE = re.compile(r"\bEND\b(?!\s+(IF|LOOP|WHILE|FOR|REPEAT)\b)", re.I)
 
 
 def split_statements(text: str) -> list[str]:
-    # quita comentarios de linea completos y separa por ';' a final de linea,
-    # sin cortar dentro de bloques BEGIN ... END (procedimientos SQL)
+    # drops whole-line comments and splits on ';' at the end of a line,
+    # without cutting inside BEGIN ... END blocks (SQL procedures)
     stmts, buf, depth = [], [], 0
     for line in text.splitlines():
         if line.strip().startswith("--"):
@@ -46,7 +46,7 @@ def main() -> None:
     ap.add_argument("--warehouse", default=os.environ.get("WAREHOUSE"))
     args = ap.parse_args()
     if not args.profile or not args.warehouse:
-        sys.exit("Indica --profile y --warehouse (o las variables PROFILE y WAREHOUSE)")
+        sys.exit("Pass --profile and --warehouse (or set the PROFILE and WAREHOUSE environment variables)")
 
     w = WorkspaceClient(profile=args.profile)
     stmts = split_statements(open(args.sql_file, encoding="utf-8").read())

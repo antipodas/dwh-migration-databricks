@@ -1,101 +1,101 @@
--- Migrado desde Oracle (DWH facturacion) con Genie Migrate
--- Objeto original: DWH_CORE.PKG_LOG
+-- Migrated from Oracle (billing DWH) with Genie Migrate
+-- Original object: DWH_CORE.PKG_LOG
 -- =====================================================================
--- PKG_LOG: trazabilidad de procesos del DWH
--- Usa transaccion autonoma para que el log persista aunque el proceso
--- llamante haga ROLLBACK.
+-- PKG_LOG: process traceability for the DWH
+-- Uses an autonomous transaction so the log persists even if the
+-- calling process does ROLLBACK.
 -- =====================================================================
--- TODO: manual review required — el paquete se aplana en procedimientos independientes; actualizar los llamadores para usar los nombres con prefijo pkg_log_.
--- El miembro privado del paquete se aplana como procedimiento independiente con sufijo internal.
--- Los modos de parametros, tipos e identificadores se convierten a Databricks SQL y Unity Catalog.
-CREATE OR REPLACE PROCEDURE migracion_dwh.dwh_core.pkg_log_p_escribe_internal(
-    IN p_proceso STRING,
-    IN p_paso STRING,
-    IN p_estado STRING,
-    IN p_filas DECIMAL(38, 0),
-    IN p_mensaje STRING
+-- TODO: manual review required: the package is flattened into standalone procedures; update the callers to use the pkg_log_ prefixed names.
+-- The private package member is flattened as a standalone procedure with the internal suffix.
+-- Parameter modes, types and identifiers are converted to Databricks SQL and Unity Catalog.
+CREATE OR REPLACE PROCEDURE dwh_migration.dwh_core.pkg_log_p_write_internal(
+    IN p_process STRING,
+    IN p_step STRING,
+    IN p_status STRING,
+    IN p_rows DECIMAL(38, 0),
+    IN p_message STRING
 )
 LANGUAGE SQL
 SQL SECURITY INVOKER
 AS BEGIN
-    -- TODO: manual review required — se eliminaron PRAGMA AUTONOMOUS_TRANSACTION y COMMIT; confirmar que el log de auditoria deba persistir independientemente del rollback del llamador o redisenar la persistencia.
-    -- assumption: no se requiere conservar el desplazamiento de zona horaria por valor de SYSTIMESTAMP.
-    -- SUBSTR se protege con NULLIF para mantener la semantica Oracle de cadena vacia igual a NULL.
-    INSERT INTO migracion_dwh.dwh_core.log_procesos (
-        proceso,
-        paso,
-        estado,
-        filas_afectadas,
-        mensaje,
-        fecha_hora
+    -- TODO: manual review required: PRAGMA AUTONOMOUS_TRANSACTION and COMMIT were removed; confirm that the audit log must persist independently of the caller's rollback, or redesign the persistence.
+    -- assumption: the per-value time zone offset of SYSTIMESTAMP does not need to be kept.
+    -- SUBSTR is protected with NULLIF to keep the Oracle semantics where an empty string equals NULL.
+    INSERT INTO dwh_migration.dwh_core.process_log (
+        process,
+        step,
+        status,
+        rows_affected,
+        message,
+        logged_at
     )
     VALUES (
-        p_proceso,
-        p_paso,
-        p_estado,
-        p_filas,
-        NULLIF(SUBSTR(p_mensaje, 1, 4000), ''),
+        p_process,
+        p_step,
+        p_status,
+        p_rows,
+        NULLIF(SUBSTR(p_message, 1, 4000), ''),
         current_timestamp()
     );
 END;
 
--- Guia de despliegue: sustituir el marcador antes de aplicar ambas sentencias juntas.
--- REVOKE EXECUTE ON PROCEDURE migracion_dwh.dwh_core.pkg_log_p_escribe_internal FROM `account users`;
--- GRANT EXECUTE ON PROCEDURE migracion_dwh.dwh_core.pkg_log_p_escribe_internal TO `<owning service principal>`;
+-- Deployment guide: replace the placeholder before applying both statements together.
+-- REVOKE EXECUTE ON PROCEDURE dwh_migration.dwh_core.pkg_log_p_write_internal FROM `account users`;
+-- GRANT EXECUTE ON PROCEDURE dwh_migration.dwh_core.pkg_log_p_write_internal TO `<owning service principal>`;
 
--- El procedimiento publico se aplana y la llamada interna se reescribe con CALL al nombre de Unity Catalog.
--- TODO: manual review required — verificar la llamada requalificada al antiguo miembro privado p_escribe.
-CREATE OR REPLACE PROCEDURE migracion_dwh.dwh_core.pkg_log_p_inicio(
-    IN p_proceso STRING,
-    IN p_paso STRING
+-- The public procedure is flattened and the internal call is rewritten with CALL to the Unity Catalog name.
+-- TODO: manual review required: verify the requalified call to the former private member p_write.
+CREATE OR REPLACE PROCEDURE dwh_migration.dwh_core.pkg_log_p_start(
+    IN p_process STRING,
+    IN p_step STRING
 )
 LANGUAGE SQL
 SQL SECURITY INVOKER
 AS BEGIN
-    CALL migracion_dwh.dwh_core.pkg_log_p_escribe_internal(
-        p_proceso,
-        p_paso,
-        'INICIO',
+    CALL dwh_migration.dwh_core.pkg_log_p_write_internal(
+        p_process,
+        p_step,
+        'START',
         NULL,
         NULL
     );
 END;
 
--- El procedimiento publico se aplana; NUMBER se tipa como entero decimal por representar filas afectadas.
--- TODO: manual review required — verificar la llamada requalificada al antiguo miembro privado p_escribe.
-CREATE OR REPLACE PROCEDURE migracion_dwh.dwh_core.pkg_log_p_fin(
-    IN p_proceso STRING,
-    IN p_paso STRING,
-    IN p_filas DECIMAL(38, 0)
+-- The public procedure is flattened; NUMBER is typed as a decimal integer because it represents rows affected.
+-- TODO: manual review required: verify the requalified call to the former private member p_write.
+CREATE OR REPLACE PROCEDURE dwh_migration.dwh_core.pkg_log_p_end(
+    IN p_process STRING,
+    IN p_step STRING,
+    IN p_rows DECIMAL(38, 0)
 )
 LANGUAGE SQL
 SQL SECURITY INVOKER
 AS BEGIN
-    CALL migracion_dwh.dwh_core.pkg_log_p_escribe_internal(
-        p_proceso,
-        p_paso,
+    CALL dwh_migration.dwh_core.pkg_log_p_write_internal(
+        p_process,
+        p_step,
         'OK',
-        p_filas,
+        p_rows,
         NULL
     );
 END;
 
--- El procedimiento publico se aplana y conserva el mensaje recibido; el backtrace Oracle no tiene equivalente SQL directo.
--- TODO: manual review required — DBMS_UTILITY.FORMAT_ERROR_BACKTRACE no tiene equivalente en DBSQL SQL; capture el diagnostico en el orquestador y anadalo a p_mensaje.
--- TODO: manual review required — verificar la llamada requalificada al antiguo miembro privado p_escribe.
-CREATE OR REPLACE PROCEDURE migracion_dwh.dwh_core.pkg_log_p_error(
-    IN p_proceso STRING,
-    IN p_paso STRING,
-    IN p_mensaje STRING
+-- The public procedure is flattened and keeps the received message; the Oracle backtrace has no direct SQL equivalent.
+-- TODO: manual review required: DBMS_UTILITY.FORMAT_ERROR_BACKTRACE has no equivalent in DBSQL SQL; capture the diagnostic in the orchestrator and append it to p_message.
+-- TODO: manual review required: verify the requalified call to the former private member p_write.
+CREATE OR REPLACE PROCEDURE dwh_migration.dwh_core.pkg_log_p_error(
+    IN p_process STRING,
+    IN p_step STRING,
+    IN p_message STRING
 )
 LANGUAGE SQL
 SQL SECURITY INVOKER
 AS BEGIN
-    CALL migracion_dwh.dwh_core.pkg_log_p_escribe_internal(
-        p_proceso,
-        p_paso,
+    CALL dwh_migration.dwh_core.pkg_log_p_write_internal(
+        p_process,
+        p_step,
         'ERROR',
         NULL,
-        p_mensaje
+        p_message
     );
 END;

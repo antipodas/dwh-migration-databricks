@@ -1,84 +1,84 @@
 -- =====================================================================
--- Setup demo Genie Migrate (empresa ficticia) - EDW de Marketing en Teradata
--- Staging "ya migrado" (EDW_STG) que leen los scripts Teradata de la demo.
--- Deriva de migracion_dwh.dwh_stg (ejecutar antes setup/01). Determinista y re-ejecutable.
+-- Genie Migrate demo setup (fictional company) - Marketing EDW on Teradata
+-- "Already migrated" staging (EDW_STG) read by the demo Teradata scripts.
+-- Derived from dwh_migration.dwh_stg (run before setup/01). Deterministic and safe to re-run.
 -- =====================================================================
 
-CREATE SCHEMA IF NOT EXISTS migracion_dwh.edw_stg COMMENT 'Staging Teradata (EDW_STG) ya migrado';
-CREATE SCHEMA IF NOT EXISTS migracion_dwh.edw_mkt COMMENT 'Destino del codigo Teradata convertido (EDW_MKT)';
+CREATE SCHEMA IF NOT EXISTS dwh_migration.edw_stg COMMENT 'Teradata staging (EDW_STG), already migrated';
+CREATE SCHEMA IF NOT EXISTS dwh_migration.edw_mkt COMMENT 'Target of the converted Teradata code (EDW_MKT)';
 
--- Historico de clientes (SCD tipo "append"): 1 version por cliente + 2a version para 1 de cada 7
-CREATE OR REPLACE TABLE migracion_dwh.edw_stg.cliente_hist
-COMMENT 'EDW_STG.CLIENTE_HIST (Teradata): una fila por version de cliente'
+-- Customer history (SCD type "append"): 1 version per customer + a 2nd version for 1 in 7
+CREATE OR REPLACE TABLE dwh_migration.edw_stg.customer_hist
+COMMENT 'EDW_STG.CUSTOMER_HIST (Teradata): one row per customer version'
 AS
-SELECT id_cliente, nif, nombre, segmento AS cod_segmento, provincia, fecha_alta,
-       DATE'2026-06-30' AS fecha_carga, 'ETL_INICIAL' AS usuario_carga
-FROM migracion_dwh.dwh_stg.stg_clientes
+SELECT customer_id, tax_id, name, segment AS segment_code, province, signup_date,
+       DATE'2026-06-30' AS load_date, 'ETL_INITIAL' AS load_user
+FROM dwh_migration.dwh_stg.stg_customers
 UNION ALL
-SELECT id_cliente, nif, upper(nombre) AS nombre,
-       CASE WHEN segmento = 'RES' AND id_cliente % 2 = 0 THEN 'PYM' ELSE segmento END AS cod_segmento,
-       CASE WHEN id_cliente % 3 = 0 THEN 'Madrid' ELSE provincia END AS provincia,
-       fecha_alta, DATE'2026-10-15' AS fecha_carga, 'ETL_DIARIO' AS usuario_carga
-FROM migracion_dwh.dwh_stg.stg_clientes
-WHERE id_cliente % 7 = 0;
+SELECT customer_id, tax_id, upper(name) AS name,
+       CASE WHEN segment = 'RES' AND customer_id % 2 = 0 THEN 'SME' ELSE segment END AS segment_code,
+       CASE WHEN customer_id % 3 = 0 THEN 'Madrid' ELSE province END AS province,
+       signup_date, DATE'2026-10-15' AS load_date, 'ETL_DAILY' AS load_user
+FROM dwh_migration.dwh_stg.stg_customers
+WHERE customer_id % 7 = 0;
 
--- Uso diario por cliente (agregado de CDRs)
-CREATE OR REPLACE TABLE migracion_dwh.edw_stg.uso_diario
-COMMENT 'EDW_STG.USO_DIARIO (Teradata): consumo diario por cliente'
+-- Daily usage per customer (aggregated from CDRs)
+CREATE OR REPLACE TABLE dwh_migration.edw_stg.daily_usage
+COMMENT 'EDW_STG.DAILY_USAGE (Teradata): daily usage per customer'
 AS
-SELECT l.id_cliente,
-       CAST(c.fecha_hora_inicio AS DATE)                                              AS fecha_uso,
-       CAST(SUM(c.mb_consumidos) AS DECIMAL(15,3))                                   AS mb_datos,
-       CAST(SUM(CASE WHEN c.tipo_evento IN ('VOZ','ROAMING') THEN c.duracion_seg ELSE 0 END) / 60.0 AS DECIMAL(12,2)) AS min_voz,
-       CAST(SUM(CASE WHEN c.tipo_evento = 'SMS' THEN 1 ELSE 0 END) AS INT)            AS num_sms,
-       CAST(SUM(c.importe) AS DECIMAL(12,4))                                         AS importe_extra
-FROM migracion_dwh.dwh_stg.stg_cdr c
-JOIN migracion_dwh.dwh_stg.stg_lineas l ON l.id_linea = c.id_linea
+SELECT l.customer_id,
+       CAST(c.start_datetime AS DATE)                                                 AS usage_date,
+       CAST(SUM(c.mb_consumed) AS DECIMAL(15,3))                                     AS data_mb,
+       CAST(SUM(CASE WHEN c.event_type IN ('VOICE','ROAMING') THEN c.duration_sec ELSE 0 END) / 60.0 AS DECIMAL(12,2)) AS voice_minutes,
+       CAST(SUM(CASE WHEN c.event_type = 'SMS' THEN 1 ELSE 0 END) AS INT)            AS sms_count,
+       CAST(SUM(c.amount) AS DECIMAL(12,4))                                          AS extra_amount
+FROM dwh_migration.dwh_stg.stg_cdr c
+JOIN dwh_migration.dwh_stg.stg_lines l ON l.line_id = c.line_id
 GROUP BY ALL;
 
--- Campanas de marketing
-CREATE OR REPLACE TABLE migracion_dwh.edw_stg.campana (
-  id_campana INT, nombre_campana STRING, canal STRING, fecha_inicio DATE, fecha_fin DATE, coste_total DECIMAL(12,2))
-COMMENT 'EDW_STG.CAMPANA (Teradata)';
-INSERT INTO migracion_dwh.edw_stg.campana VALUES
-  (101, 'Fibra 1Gb verano',        'EMAIL',   DATE'2026-07-01', DATE'2026-08-31', 18000.00),
-  (102, 'Portabilidad movil',      'TELEMKT', DATE'2026-07-15', DATE'2026-09-15', 42000.00),
+-- Marketing campaigns
+CREATE OR REPLACE TABLE dwh_migration.edw_stg.campaign (
+  campaign_id INT, campaign_name STRING, channel STRING, start_date DATE, end_date DATE, total_cost DECIMAL(12,2))
+COMMENT 'EDW_STG.CAMPAIGN (Teradata)';
+INSERT INTO dwh_migration.edw_stg.campaign VALUES
+  (101, 'Fiber 1Gb summer',        'EMAIL',   DATE'2026-07-01', DATE'2026-08-31', 18000.00),
+  (102, 'Mobile porting',          'TELEMKT', DATE'2026-07-15', DATE'2026-09-15', 42000.00),
   (103, 'Pack total upsell',    'APP',     DATE'2026-08-01', DATE'2026-09-30',  9500.00),
-  (104, 'Roaming vacaciones',      'SMS',     DATE'2026-07-01', DATE'2026-08-31',  3200.00),
-  (105, 'Empresas 50Gb',           'TELEMKT', DATE'2026-09-01', DATE'2026-10-31', 27500.00),
-  (106, 'Retencion riesgo alto',   'TELEMKT', DATE'2026-09-15', DATE'2026-10-31', 31000.00),
-  (107, 'Vuelta al cole datos',    'EMAIL',   DATE'2026-09-01', DATE'2026-09-30',  7800.00),
-  (108, 'TV + fibra otono',        'APP',     DATE'2026-10-01', DATE'2026-11-30', 12400.00);
+  (104, 'Roaming holidays',        'SMS',     DATE'2026-07-01', DATE'2026-08-31',  3200.00),
+  (105, 'Business 50Gb',           'TELEMKT', DATE'2026-09-01', DATE'2026-10-31', 27500.00),
+  (106, 'Retention high risk',     'TELEMKT', DATE'2026-09-15', DATE'2026-10-31', 31000.00),
+  (107, 'Back to school data',     'EMAIL',   DATE'2026-09-01', DATE'2026-09-30',  7800.00),
+  (108, 'TV + fiber autumn',       'APP',     DATE'2026-10-01', DATE'2026-11-30', 12400.00);
 
--- Contactos de campana: ~40 % de los clientes no empresariales, con respuesta y venta
-CREATE OR REPLACE TABLE migracion_dwh.edw_stg.contacto_campana
-COMMENT 'EDW_STG.CONTACTO_CAMPANA (Teradata): un contacto por cliente y campana'
+-- Campaign contacts: ~40% of non-business customers, with response and sale
+CREATE OR REPLACE TABLE dwh_migration.edw_stg.campaign_contact
+COMMENT 'EDW_STG.CAMPAIGN_CONTACT (Teradata): one contact per customer and campaign'
 AS
 WITH base AS (
-  SELECT c.id_cliente, abs(xxhash64(c.id_cliente, 'cmp')) AS h
-  FROM migracion_dwh.dwh_stg.stg_clientes c
-  WHERE c.id_cliente > 450
+  SELECT c.customer_id, abs(xxhash64(c.customer_id, 'cmp')) AS h  -- 'cmp' is a hash seed kept from the original Spanish script: changing it would change the generated campaign contacts
+  FROM dwh_migration.dwh_stg.stg_customers c
+  WHERE c.customer_id > 450
 ),
-asig AS (
-  SELECT id_cliente, h, 101 + CAST(h % 8 AS INT) AS id_campana FROM base WHERE h % 5 < 2
+assigned AS (
+  SELECT customer_id, h, 101 + CAST(h % 8 AS INT) AS campaign_id FROM base WHERE h % 5 < 2
 )
-SELECT a.id_campana, a.id_cliente,
-       date_add(k.fecha_inicio, CAST((a.h DIV 8) % 25 AS INT)) AS fecha_contacto,
-       k.canal,
-       CASE WHEN (a.h DIV 100) % 100 < 12 THEN 'S'
+SELECT a.campaign_id, a.customer_id,
+       date_add(k.start_date, CAST((a.h DIV 8) % 25 AS INT)) AS contact_date,
+       k.channel,
+       CASE WHEN (a.h DIV 100) % 100 < 12 THEN 'Y'
             WHEN (a.h DIV 100) % 100 < 20 THEN NULL
-            ELSE 'N' END AS respuesta,
-       CASE WHEN (a.h DIV 100) % 100 < 12 THEN CAST(20 + (a.h % 9000) / 100.0 AS DECIMAL(10,2)) ELSE NULL END AS importe_venta
-FROM asig a JOIN migracion_dwh.edw_stg.campana k ON k.id_campana = a.id_campana;
+            ELSE 'N' END AS response,
+       CASE WHEN (a.h DIV 100) % 100 < 12 THEN CAST(20 + (a.h % 9000) / 100.0 AS DECIMAL(10,2)) ELSE NULL END AS sales_amount
+FROM assigned a JOIN dwh_migration.edw_stg.campaign k ON k.campaign_id = a.campaign_id;
 
--- Facturas (copia de la replica Oracle, como la tiene el EDW Teradata)
-CREATE OR REPLACE TABLE migracion_dwh.edw_stg.factura
-COMMENT 'EDW_STG.FACTURA (Teradata): facturas mensuales por cliente'
-AS SELECT id_factura, id_cliente, periodo, fecha_emision, importe_total, estado_pago
-FROM migracion_dwh.dwh_stg.stg_facturas;
+-- Invoices (copy of the Oracle replica, as the Teradata EDW holds it)
+CREATE OR REPLACE TABLE dwh_migration.edw_stg.invoice
+COMMENT 'EDW_STG.INVOICE (Teradata): monthly invoices per customer'
+AS SELECT invoice_id, customer_id, period, issue_date, total_amount, payment_status
+FROM dwh_migration.dwh_stg.stg_invoices;
 
-SELECT 'cliente_hist' AS tabla, COUNT(*) AS filas FROM migracion_dwh.edw_stg.cliente_hist
-UNION ALL SELECT 'uso_diario', COUNT(*) FROM migracion_dwh.edw_stg.uso_diario
-UNION ALL SELECT 'campana', COUNT(*) FROM migracion_dwh.edw_stg.campana
-UNION ALL SELECT 'contacto_campana', COUNT(*) FROM migracion_dwh.edw_stg.contacto_campana
-UNION ALL SELECT 'factura', COUNT(*) FROM migracion_dwh.edw_stg.factura;
+SELECT 'customer_hist' AS table_name, COUNT(*) AS rows FROM dwh_migration.edw_stg.customer_hist
+UNION ALL SELECT 'daily_usage', COUNT(*) FROM dwh_migration.edw_stg.daily_usage
+UNION ALL SELECT 'campaign', COUNT(*) FROM dwh_migration.edw_stg.campaign
+UNION ALL SELECT 'campaign_contact', COUNT(*) FROM dwh_migration.edw_stg.campaign_contact
+UNION ALL SELECT 'invoice', COUNT(*) FROM dwh_migration.edw_stg.invoice;

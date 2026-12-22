@@ -3,8 +3,7 @@
 > For people with no experience in Databricks or data warehouses. If you already know the terms, go straight to
 > [How to run it](#6-how-to-run-it).
 >
-> Spanish version, with the same content: [GUIA_PARA_PRINCIPIANTES.md](GUIA_PARA_PRINCIPIANTES.md).
-> For the click-by-click presentation script (in Spanish): [GUION_DEMO.md](../GUION_DEMO.md). For the repository and scripts: [README](../README.md).
+> For the click-by-click presentation script: [DEMO_SCRIPT.md](../DEMO_SCRIPT.md). For the repository and scripts: [README](../README.md).
 
 ## 1. What this demo is
 
@@ -31,11 +30,11 @@ results are the same as before.
 
 So that what you see later makes sense, this is what appears in your workspace:
 
-- A **catalog** called `migracion_dwh`, with schemas inside it (for example `dwh_core` or `edw_mkt`).
+- A **catalog** called `dwh_migration`, with schemas inside it (for example `dwh_core` or `edw_mkt`).
 - Inside those schemas, **tables** with synthetic data, **views** (saved queries that are used like tables) and
   **procedures** (programs stored in the database).
 - Two **volumes** (Unity Catalog folders for keeping files).
-- A workspace folder `migracion-partners` with the source code, the conversions and the migration projects.
+- A workspace folder `migration-partners` with the source code, the conversions and the migration projects.
 - Two **skills** (rule files for the assistant), which you install or remove with a command.
 
 All of this is deleted with a single command (see [How to clean up](#7-how-to-clean-up)).
@@ -89,7 +88,7 @@ find one, search for the text with the page search.
 
 **Step 1. Measure: what exists and what is used**
 
-Open `medir/01_MEDIR_EN_VIVO.sql` in the **SQL Editor** (the query editor). Each block is one query: put the cursor inside it
+Open `measure/01_MEASURE_LIVE.sql` in the **SQL Editor** (the query editor). Each block is one query: put the cursor inside it
 and run it (on a Mac, Cmd+Shift+Enter).
 
 - What you see: a table with lines of code, procedure counts, loops or cursors, and system dependencies.
@@ -100,7 +99,7 @@ and run it (on a Mac, Cmd+Shift+Enter).
 
 In **+ New**, choose **Migration project** and fill in:
 
-- **Project name**: a name that says what it is, for example `ENSAYO - Teradata EDW (sin skill)`.
+- **Project name**: a name that says what it is, for example `REHEARSAL - Teradata EDW (no skill)`.
 - **Source → Files**: the source code folder. You choose the folder, not a file.
 - **Target**: the output folder, where the converted code will be saved.
 
@@ -112,7 +111,7 @@ Click **Analyze**. Then you can open **Lineage** (which object uses which) and *
   the result with the original.
 - When it finishes, open a converted file. You will see a **diff** (a side-by-side comparison): red is the original, green
   is the proposal.
-- Without a skill, names come out in two parts, such as `EDW_MKT.SEGMENTO_VALOR`, which is not valid in Unity Catalog. With
+- Without a skill, names come out in two parts, such as `EDW_MKT.SEGMENT_VALUE`, which is not valid in Unity Catalog. With
   the skill active, they come out in three parts (catalog, schema, table), as the skill requires. The conversion without a
   skill is correct, but it does not follow the customer's rules.
 - To activate the skill from the terminal: `setup/skill_on.sh teradata`. Check in **Settings** and **Skills** that it
@@ -126,17 +125,17 @@ Exact timings depend on the warehouse and on each run.
 
 **Step 5. Move the data and check that it matches**
 
-- Source extracts arrive in a volume (`aterrizaje.extractos_teradata`). `COPY INTO` loads them into Delta tables, and
+- Source extracts arrive in a volume (`landing.teradata_extracts`). `COPY INTO` loads them into Delta tables, and
   repeating the load does not duplicate rows.
 - **Load controls**: for each table, rows, sum and hash are compared between source and target. They must show **OK**.
-- **Parity controls** (`validation/03_reconciliacion_teradata.sql`): 10 rows. Expected result: 9 `OK` and 1
-  `OK (tolerancia)`. The tolerance (a tenth of a GB, due to rounding) is agreed with the business before converting, not
+- **Parity controls** (`validation/03_reconciliation_teradata.sql`): 10 rows. Expected result: 9 `OK` and 1
+  `OK (tolerance)`. The tolerance (a tenth of a GB, due to rounding) is agreed with the business before converting, not
   after.
-- **Decision**: **GO** if everything is OK, **AJUSTAR** (adjust) if there is a KO with a known cause, **STOP** if there is a KO
+- **Decision**: **GO** if everything is OK, **ADJUST** if there is a KO with a known cause, **STOP** if there is a KO
   with no explanation.
 
-When you build the whole demo with `setup/recrear_todo.sh`, the result must include the line
-`LISTO: 20 controles OK y 0 KO.` (the script's success message, in Spanish, meaning 20 controls OK and 0 KO).
+When you build the whole demo with `setup/rebuild_all.sh`, the result must include the line
+`READY: 20 checks OK and 0 KO.` (the script's success message, meaning 20 checks OK and 0 KO).
 
 ## 6. How to run it
 
@@ -144,7 +143,7 @@ When you build the whole demo with `setup/recrear_todo.sh`, the result must incl
 
 1. A Databricks workspace with Unity Catalog, a serverless SQL warehouse, and permission to create a catalog.
 2. The Databricks CLI and [`uv`](https://docs.astral.sh/uv/) installed on your computer.
-3. Read the section *Antes de desplegar: permisos y coste* (before deploying: permissions and cost) in the [README](../README.md).
+3. Read the section *Before you deploy: permissions and cost* in the [README](../README.md).
 
 **Steps**
 
@@ -155,20 +154,20 @@ When you build the whole demo with `setup/recrear_todo.sh`, the result must incl
    ```
 2. Create a CLI profile for your workspace (only the first time). A browser window opens so you can sign in:
    ```bash
-   databricks auth login --host <url-del-workspace> --profile <perfil>
+   databricks auth login --host <workspace-url> --profile <profile>
    ```
 3. Set your values. You find the warehouse id on its page, under SQL Warehouses:
    ```bash
-   export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
+   export PROFILE=<profile> WAREHOUSE=<warehouse-id>
    ```
 4. Build the demo. It takes 15 to 20 minutes; do not cancel it:
    ```bash
-   setup/recrear_todo.sh
+   setup/rebuild_all.sh
    ```
-5. Create the Migration Projects from the UI. The steps are in [GUION_DEMO.md](../GUION_DEMO.md), PART 2 (in Spanish).
+5. Create the Migration Projects from the UI. The steps are in [DEMO_SCRIPT.md](../DEMO_SCRIPT.md), PART 2.
 6. Before each demo, prepare the warehouse and step 5:
    ```bash
-   setup/preparar_demo.sh
+   setup/prepare_demo.sh
    ```
 
 If the warehouse does not have **Auto stop** of 10 minutes or less, the scripts warn you. Change it in the warehouse settings
@@ -179,16 +178,16 @@ in the UI.
 Do this when you finish, or if you are going to leave the demo deployed.
 
 1. **Check what is left.** This command changes nothing. It lists each demo resource that still exists and whether it bills
-   while idle. It ends with `LIMPIO` (clean) if nothing is left:
+   while idle. It ends with `CLEAN` (clean) if nothing is left:
    ```bash
-   PROFILE=<perfil> WAREHOUSE=<id-del-warehouse> setup/borrar_todo.sh --dry-run
+   PROFILE=<profile> WAREHOUSE=<warehouse-id> setup/teardown.sh --dry-run
    ```
-2. **Delete everything.** The script shows the list and asks you to type `BORRAR` or `DELETE`:
+2. **Delete everything.** The script shows the list and asks you to type `DELETE`:
    ```bash
-   PROFILE=<perfil> setup/borrar_todo.sh
+   PROFILE=<profile> setup/teardown.sh
    ```
-   It deletes the job (if it exists), the skills, the `migracion_dwh` catalog with everything inside it, and the
-   `migracion-partners` folder. At the end it checks again and shows what is left.
+   It deletes the job (if it exists), the skills, the `dwh_migration` catalog with everything inside it, and the
+   `migration-partners` folder. At the end it checks again and shows what is left.
 3. **The demo does not delete the warehouse**, because it did not create it. If you are not using it, turn it off in the UI.
 4. **If you leave the demo deployed**, set a **budget with an alert** in the Databricks account console (look for budgets, or
    *Budgets*), so you are warned if something keeps billing.
@@ -201,9 +200,9 @@ while nobody uses them.
 | What you see | What to do |
 |---|---|
 | **Migration project** does not appear under **+ New** | Turn on the preview in **Settings**, **Previews**, then reload the page. |
-| `TABLE_OR_VIEW_NOT_FOUND` with `migracion_dwh` | Wait until `recrear_todo.sh` finishes, or run it again. |
-| `recrear_todo.sh` ends with `ATENCION` (attention) | Open the log named on the first line, search for `FAILED` and read the error. |
+| `TABLE_OR_VIEW_NOT_FOUND` with `dwh_migration` | Wait until `rebuild_all.sh` finishes, or run it again. |
+| `rebuild_all.sh` ends with `ATTENTION` | Open the log named on the first line, search for `FAILED` and read the error. |
 | The warehouse does not start | Use another serverless warehouse in the workspace, or ask an administrator to start it. |
-| `COPY INTO` loads 0 rows | Step 5 was not reset. Run `setup/preparar_demo.sh` and repeat the load. |
+| `COPY INTO` loads 0 rows | Step 5 was not reset. Run `setup/prepare_demo.sh` and repeat the load. |
 
 This repository has no screenshots: the steps describe the menu names as they appear in the demo.

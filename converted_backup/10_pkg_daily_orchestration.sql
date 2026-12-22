@@ -1,0 +1,230 @@
+-- Migrated from Oracle (billing DWH) with Genie Migrate
+-- Original object: DWH_CORE.PKG_ORCHESTRATION
+-- =====================================================================
+-- PKG_ORCHESTRATION: daily chain of the DWH (launched by DBMS_SCHEDULER)
+--   1. Customer dimension   2. Daily traffic   3. Billing (day 3)
+--   4. Marts                5. Statistics + email warning
+-- =====================================================================
+-- TODO: manual review required: Oracle packages have no direct Databricks SQL equivalent;
+-- deploy the Lakeflow Job and SQL task files documented below to replace the public
+-- orchestration entry point DWH_CORE.PKG_ORCHESTRATION.P_DAILY_CHAIN.
+
+-- NOTE: The explicit statistics gathering with DBMS_STATS is removed; Delta and Predictive Optimization
+-- maintain the statistics, so P_STATISTICS and its loop do not generate a task.
+-- MIGRATED TO LAKEFLOW JOBS: the sequence, the day-3 branch and the success/failure notifications
+-- replace the PL/SQL orchestration and UTL_MAIL.
+-- TODO: manual review required: materialize and deploy the line-commented Databricks Asset
+-- Bundle Job and companion files below to replace Oracle orchestration entry point
+-- DWH_CORE.PKG_ORCHESTRATION.P_DAILY_CHAIN; verify the flattened cross-package procedure names.
+-- File: resources/pkg_orchestration_daily_chain.job.yml
+-- resources:
+--   jobs:
+--     pkg_orchestration_daily_chain:
+--       name: dwh_core_pkg_orchestration_daily_chain
+--       max_concurrent_runs: 1
+--       parameters:
+--         - name: p_date
+--           default: ""
+--       run_as:
+--         service_principal_name: ${var.run_as_service_principal_name}
+--       email_notifications:
+--         on_success:
+--           - bi-operations@company.example
+--         on_failure:
+--           - bi-operations@company.example
+--       tasks:
+--         - task_key: resolve_date
+--           notebook_task:
+--             notebook_path: ../src/resolve_date.py
+--             base_parameters:
+--               p_date: "{{job.parameters.p_date}}"
+--           max_retries: 0
+--         - task_key: log_start
+--           depends_on:
+--             - task_key: resolve_date
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/log_start.sql
+--             parameters:
+--               p_date: "{{tasks.resolve_date.values.p_date}}"
+--           max_retries: 0
+--         - task_key: load_dim_customer
+--           depends_on:
+--             - task_key: log_start
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/load_dim_customer.sql
+--           max_retries: 0
+--         - task_key: load_fact_traffic
+--           depends_on:
+--             - task_key: load_dim_customer
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/load_fact_traffic.sql
+--             parameters:
+--               p_date: "{{tasks.resolve_date.values.p_date}}"
+--           max_retries: 0
+--         - task_key: is_closing_day
+--           depends_on:
+--             - task_key: load_fact_traffic
+--           run_if: ALL_SUCCESS
+--           condition_task:
+--             op: EQUAL_TO
+--             left: "{{tasks.resolve_date.values.is_day_3}}"
+--             right: "true"
+--         - task_key: load_fact_monthly
+--           depends_on:
+--             - task_key: is_closing_day
+--               outcome: "true"
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/load_fact_monthly.sql
+--             parameters:
+--               p_period: "{{tasks.resolve_date.values.p_closed_period}}"
+--           max_retries: 0
+--         - task_key: mart_arpu_segment
+--           depends_on:
+--             - task_key: load_fact_monthly
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/mart_arpu_segment.sql
+--             parameters:
+--               p_period: "{{tasks.resolve_date.values.p_closed_period}}"
+--           max_retries: 0
+--         - task_key: mart_churn_risk_close
+--           depends_on:
+--             - task_key: mart_arpu_segment
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/mart_churn_risk.sql
+--             parameters:
+--               p_date: "{{tasks.resolve_date.values.p_next_date}}"
+--           max_retries: 0
+--         - task_key: mart_churn_risk_daily
+--           depends_on:
+--             - task_key: is_closing_day
+--               outcome: "false"
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/mart_churn_risk.sql
+--             parameters:
+--               p_date: "{{tasks.resolve_date.values.p_next_date}}"
+--           max_retries: 0
+--         - task_key: log_end_close
+--           depends_on:
+--             - task_key: mart_churn_risk_close
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/log_end.sql
+--             parameters:
+--               p_date: "{{tasks.resolve_date.values.p_date}}"
+--           max_retries: 0
+--         - task_key: log_end_daily
+--           depends_on:
+--             - task_key: mart_churn_risk_daily
+--           run_if: ALL_SUCCESS
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/log_end.sql
+--             parameters:
+--               p_date: "{{tasks.resolve_date.values.p_date}}"
+--           max_retries: 0
+--         - task_key: log_error
+--           depends_on:
+--             - task_key: log_start
+--             - task_key: load_dim_customer
+--             - task_key: load_fact_traffic
+--             - task_key: load_fact_monthly
+--             - task_key: mart_arpu_segment
+--             - task_key: mart_churn_risk_close
+--             - task_key: mart_churn_risk_daily
+--             - task_key: log_end_close
+--             - task_key: log_end_daily
+--           run_if: AT_LEAST_ONE_FAILED
+--           sql_task:
+--             warehouse_id: ${var.warehouse_id}
+--             file:
+--               path: ../sql/log_error.sql
+--             parameters:
+--               p_date: "{{tasks.resolve_date.values.p_date}}"
+--               p_message: "Lakeflow run {{job.run_id}} failed; inspect task output"
+--           max_retries: 0
+--
+-- File: src/resolve_date.py
+-- from datetime import date, datetime, timedelta
+-- raw = dbutils.widgets.get("p_date").strip()
+-- effective = datetime.strptime(raw, "%Y-%m-%d").date() if raw else date.today() - timedelta(days=1)
+-- previous_month = effective.replace(day=1) - timedelta(days=1)
+-- dbutils.jobs.taskValues.set(key="p_date", value=effective.isoformat())
+-- dbutils.jobs.taskValues.set(key="p_next_date", value=(effective + timedelta(days=1)).isoformat())
+-- dbutils.jobs.taskValues.set(key="p_closed_period", value=previous_month.strftime("%Y%m"))
+-- dbutils.jobs.taskValues.set(key="is_day_3", value=str(effective.day == 3).lower())
+--
+-- File: sql/log_start.sql
+-- INSERT INTO dwh_migration.dwh_core.process_log
+--   (process, step, status, rows_affected, message, logged_at)
+-- VALUES ('PKG_ORCHESTRATION.P_DAILY_CHAIN', date_format(to_date(:p_date), 'yyyyMMdd'),
+--         'START', NULL, NULL, current_timestamp());
+--
+-- File: sql/load_dim_customer.sql
+-- CALL dwh_migration.dwh_core.sp_load_dim_customer();
+--
+-- File: sql/load_fact_traffic.sql
+-- CALL dwh_migration.dwh_core.sp_load_fact_traffic(to_date(:p_date));
+--
+-- The previous month's billing is closed on day 3
+-- File: sql/load_fact_monthly.sql
+-- CALL dwh_migration.dwh_core.pkg_billing_p_load_monthly_fact(:p_period);
+--
+-- File: sql/mart_arpu_segment.sql
+-- CALL dwh_migration.dwh_mart.sp_mart_arpu_segment(:p_period);
+--
+-- File: sql/mart_churn_risk.sql
+-- CALL dwh_migration.dwh_mart.sp_mart_churn_risk(to_date(:p_date));
+--
+-- File: sql/log_end.sql
+-- INSERT INTO dwh_migration.dwh_core.process_log
+--   (process, step, status, rows_affected, message, logged_at)
+-- VALUES ('PKG_ORCHESTRATION.P_DAILY_CHAIN', date_format(to_date(:p_date), 'yyyyMMdd'),
+--         'END', NULL, NULL, current_timestamp());
+--
+-- File: sql/log_error.sql
+-- INSERT INTO dwh_migration.dwh_core.process_log
+--   (process, step, status, rows_affected, message, logged_at)
+-- VALUES ('PKG_ORCHESTRATION.P_DAILY_CHAIN', date_format(to_date(:p_date), 'yyyyMMdd'),
+--         'ERROR', NULL, :p_message, current_timestamp());
+--
+-- Caller migration: replace every SQL CALL to DWH_CORE.PKG_ORCHESTRATION.P_DAILY_CHAIN
+-- with a Jobs API run or an upstream run_job_task; pass p_date as yyyy-MM-dd and wait for
+-- synchronous completion when the caller depended on PL/SQL completion or error propagation.
+-- Privileges: grant the run-as principal USE CATALOG on dwh_migration, USE SCHEMA and
+-- EXECUTE on the referenced dwh_core/dwh_mart procedures, and INSERT on dwh_core.process_log.
+-- Retry review: max_retries is 0 because source idempotency is not established.
+
+-- MIGRATED TO LAKEFLOW JOBS: DWH_CORE.JOB_DAILY_CHAIN runs the chain every day at 04:30
+-- and uses the email notifications declared in pkg_orchestration_daily_chain.
+-- TODO: manual review required: add this schedule to
+-- resources.jobs.pkg_orchestration_daily_chain in the Asset Bundle, set timezone_id to the
+-- Oracle scheduler timezone, and deploy it enabled; job_action was
+-- DWH_CORE.PKG_ORCHESTRATION.P_DAILY_CHAIN, start_date was SYSTIMESTAMP, and no end_date existed.
+-- schedule:
+--   quartz_cron_expression: "0 30 4 * * ?"
+--   timezone_id: ${var.timezone_id}
+--   pause_status: UNPAUSED

@@ -1,150 +1,150 @@
-# Kit demo: Migrations Deep Dive (Genie Migrate)
+# Demo kit: Migrations Deep Dive (Genie Migrate)
 
-Demo de **Genie Migrate** (Migration Projects) para migraciones de DWH a Databricks: un EDW de marketing en **Teradata**
-(el caso directo) y un DWH de facturación en **Oracle PL/SQL** (el caso difícil, con un cursor fila a fila), con datos
-sintéticos, *custom skills* por origen y scripts de reconciliación. La empresa es ficticia y los datos, sintéticos.
+Demo of **Genie Migrate** (Migration Projects) for DWH migrations to Databricks: a marketing EDW on **Teradata**
+(the direct case) and a billing DWH on **Oracle PL/SQL** (the hard case, with a row-by-row cursor), with synthetic data,
+*custom skills* per source, and reconciliation scripts. The company is fictional and the data is synthetic.
 
-> **¿Cómo se corre la demo?** Todo, paso a paso, en **[GUION_DEMO.md](GUION_DEMO.md)**: borrar y montar de cero,
-> preparar los proyectos, la demo de 40 minutos clic a clic con lo que se dice en cada momento, y qué hacer si algo falla.
+> **How do I run the demo?** Everything, step by step, is in **[DEMO_SCRIPT.md](DEMO_SCRIPT.md)**: tearing down and building
+> from scratch, preparing the projects, the 40-minute click-by-click demo with what to say at each moment, and what to do if something fails.
 >
-> **¿Nunca has usado Databricks ni un data warehouse?** Empieza por la guía para principiantes:
-> **[docs/GUIA_PARA_PRINCIPIANTES.md](docs/GUIA_PARA_PRINCIPIANTES.md)** (English: [docs/WALKTHROUGH_FOR_BEGINNERS.md](docs/WALKTHROUGH_FOR_BEGINNERS.md)).
+> **Never used Databricks or a data warehouse?** Start with the beginner walkthrough:
+> **[docs/WALKTHROUGH_FOR_BEGINNERS.md](docs/WALKTHROUGH_FOR_BEGINNERS.md)**.
 
-## En resumen
+## In short
 
-1. **Requisitos**: activa la preview *Migration Projects Experimental Features* y comprueba Genie Code (abajo).
-2. **Montaje** (~20 min, un comando): `setup/recrear_todo.sh`. Sube el kit al workspace, crea el catálogo
-   `migracion_dwh` con datos sintéticos, despliega el código convertido, ejecuta las cadenas y comprueba los 20 controles.
-3. **Preparación** (~45 min, en el navegador): crea los Migration Projects de respaldo (ENSAYO sin skill, BACKUP con
-   skill, CURSOR sin y con skill) para no depender de los tiempos de conversión en directo.
-4. **Demo en directo** (40 min), cinco pasos:
-   - **Medir**: inventario y complejidad del código legacy más el log de consultas del origen → propuesta de oleadas.
-     En un cliente real, esto lo da [Lakebridge](https://databrickslabs.github.io/lakebridge/) (open source, de
-     Databricks Labs): el *Analyzer* mide el código y el *Profiler*, el uso del origen.
-   - **Mapear**: Migration Project → *Analyze* (lineage, report).
-   - **Convertir con reglas propias**: convertir, revisar el diff, instalar la skill `migracion-teradata` y reconvertir.
-   - **Reescribir**: Genie reescribe un cursor fila a fila gracias a la skill `migracion-oracle`; se cronometra frente
-     a la traducción literal (~30 s para 10 clientes frente a ~5 s para 4.550, mismo resultado).
-   - **Mover y probar**: extractos del origen a Delta con `COPY INTO`, controles de carga (filas, suma y hash),
-     10 controles de paridad y decisión GO / AJUSTAR / STOP.
-5. **Antes de cada demo**: `setup/preparar_demo.sh`. **Para borrarlo todo**: `setup/borrar_todo.sh` (antes, `--dry-run` para ver qué queda; ver [Limpieza](#limpieza)).
+1. **Requirements**: turn on the *Migration Projects Experimental Features* preview and check Genie Code (below).
+2. **Setup** (~20 min, one command): `setup/rebuild_all.sh`. Uploads the kit to the workspace, creates the catalog
+   `dwh_migration` with synthetic data, deploys the converted code, runs the chains and checks the 20 controls.
+3. **Preparation** (~45 min, in the browser): creates the backup Migration Projects (REHEARSAL without skill, BACKUP with
+   skill, CURSOR without and with skill) so you do not depend on conversion times during the live demo.
+4. **Live demo** (40 min), five steps:
+   - **Measure**: inventory and complexity of the legacy code plus the source query log → proposed waves.
+     In a real customer engagement, this is provided by [Lakebridge](https://databrickslabs.github.io/lakebridge/) (open source, from
+     Databricks Labs): the *Analyzer* measures the code and the *Profiler* measures the source usage.
+   - **Map**: Migration Project → *Analyze* (lineage, report).
+   - **Convert with your own rules**: convert, review the diff, install the `migration-teradata` skill and convert again.
+   - **Rewrite**: Genie rewrites a row-by-row cursor thanks to the `migration-oracle` skill; it is timed against the literal
+     translation (~30 s for 10 customers vs ~5 s for 4,550, same result).
+   - **Move and test**: source extracts to Delta with `COPY INTO`, load controls (rows, sum and hash),
+     10 parity controls and a GO / ADJUST / STOP decision.
+5. **Before each demo**: `setup/prepare_demo.sh`. **To delete everything**: `setup/teardown.sh` (first, `--dry-run` to see what is left; see [Cleanup](#cleanup)).
 
-## Requisitos del workspace (antes de nada)
+## Workspace requirements (before anything else)
 
-1. **Activar la preview _Migration Projects Experimental Features_ (Beta).** Un admin del workspace:
-   avatar (arriba a la derecha) → **Settings** → **Previews** → busca *Migration Projects Experimental Features* → **On**.
-   Habilita, dentro de los Migration Projects: el **análisis y lineage** del código legacy (*Analyze*), el target
-   **Notebooks (PySpark)** para orígenes SQL e **Informatica PowerCenter** como origen ETL. Sin ella, la demo pierde la
-   parte de assessment (Analyze, Lineage, Report).
-2. **Genie Code** activo en el workspace (la conversión agéntica corre sobre Genie Code). Si en **+ New** no aparece
-   **Migration project**, revisa también en *Previews* que esté activada la conversión agéntica de Genie Code.
-3. Un **SQL warehouse** (serverless recomendado) y permiso para **crear un catálogo** en Unity Catalog (`migracion_dwh`).
-4. **Databricks CLI** configurada con un perfil del workspace y [`uv`](https://docs.astral.sh/uv/) para ejecutar los scripts de `setup/`.
+1. **Turn on the preview _Migration Projects Experimental Features_ (Beta).** A workspace admin:
+   your avatar (top right) → **Settings** → **Previews** → search for *Migration Projects Experimental Features* → **On**.
+   Inside Migration Projects, it enables: the **analysis and lineage** of legacy code (*Analyze*), the **Notebooks (PySpark)**
+   target for SQL sources, and **Informatica PowerCenter** as an ETL source. Without it, the demo loses the assessment part
+   (Analyze, Lineage, Report).
+2. **Genie Code** enabled in the workspace (the agentic conversion runs on Genie Code). If **+ New** does not show
+   **Migration project**, also check in *Previews* that the agentic conversion in Genie Code is turned on.
+3. A **SQL warehouse** (serverless recommended) and permission to **create a catalog** in Unity Catalog (`dwh_migration`).
+4. **Databricks CLI** configured with a workspace profile, and [`uv`](https://docs.astral.sh/uv/) to run the `setup/` scripts.
 
-## Antes de desplegar: permisos y coste
+## Before you deploy: permissions and cost
 
-Todo corre con **tu usuario** (perfil de la Databricks CLI): no hace falta service principal ni admin de cuenta.
+Everything runs with **your user** (Databricks CLI profile): no service principal or account admin is needed.
 
-**Permisos que necesita el repo**
+**Permissions the repo needs**
 
-| Dónde | Qué necesitas | Para qué |
+| Where | What you need | What for |
 |---|---|---|
-| Workspace (admin, una vez) | Previews *Migration Projects Experimental Features* y Genie Code activadas | Migration Projects y la conversión agéntica (ver *Requisitos* arriba) |
-| Unity Catalog | Privilegio `CREATE CATALOG` en el metastore (o ser metastore admin) | `recrear_todo.sh` crea el catálogo `migracion_dwh`. Quien lo crea es su owner y tiene todo lo de dentro |
-| Unity Catalog | Ser owner de `migracion_dwh` (o metastore admin) | `borrar_todo.sh` lo borra con `--force` |
-| SQL warehouse | `CAN USE` para ejecutar consultas, y poder arrancarlo | `recrear_todo.sh` y `preparar_demo.sh` ejecutan `warehouses start`. Si no puedes arrancarlo, arráncalo tú desde la UI antes |
-| Tu carpeta de usuario | Escritura en `/Users/<tu-usuario>/` | Sube el kit a `migracion-partners/` y las skills a `.assistant/skills/` |
-| Skills del workspace (opcional) | Admin del workspace | Solo con `SCOPE=workspace setup/skill_on.sh ...` |
-| Job de orquestación (opcional) | Permiso para crear jobs y un *run as* | Solo si despliegas a mano el job de `converted_backup/10_pkg_orquestacion_diaria.sql`. Los scripts no lo crean |
+| Workspace (admin, once) | *Migration Projects Experimental Features* and Genie Code previews turned on | Migration Projects and agentic conversion (see *Requirements* above) |
+| Unity Catalog | `CREATE CATALOG` privilege on the metastore (or be a metastore admin) | `rebuild_all.sh` creates the catalog `dwh_migration`. Whoever creates it is its owner and has everything inside it |
+| Unity Catalog | Be the owner of `dwh_migration` (or a metastore admin) | `teardown.sh` deletes it with `--force` |
+| SQL warehouse | `CAN USE` to run queries, and the ability to start it | `rebuild_all.sh` and `prepare_demo.sh` run `warehouses start`. If you cannot start it, start it yourself from the UI first |
+| Your user folder | Write access to `/Users/<your-user>/` | Uploads the kit to `migration-partners/` and the skills to `.assistant/skills/` |
+| Workspace skills (optional) | Workspace admin | Only with `SCOPE=workspace setup/skill_on.sh ...` |
+| Orchestration job (optional) | Permission to create jobs and a *run as* | Only if you deploy by hand the job in `converted_backup/10_pkg_daily_orchestration.sql`. The scripts do not create it |
 
-**Coste: qué factura y cómo evitarlo**
+**Cost: what bills and how to avoid it**
 
-- **El SQL warehouse es lo que cuesta.** Factura mientras está encendido. La demo **no crea ni modifica** ningún warehouse:
-  los scripts solo lo arrancan. Usa uno serverless con **Auto stop de 10 minutos** (o menos).
-  `recrear_todo.sh` y `preparar_demo.sh` avisan si el tuyo tiene Auto stop en 0 (nunca se apaga) o por encima de 10 minutos.
-  Para cambiarlo: configuración del warehouse en la UI.
-- **Catálogo, tablas, vistas, procedimientos, volúmenes, carpeta y skills**: almacenamiento y metadatos, sin cómputo en reposo.
-  Ojo: con Predictive Optimization activo, Databricks puede ejecutar mantenimiento de tablas y facturarlo.
-- **Job de orquestación**: solo existe si lo despliegas. Programado (cron de las 04:30 en el YAML comentado), factura cada ejecución.
-- **Recomendación**: pon un **presupuesto con alerta** en la consola de cuenta de Databricks (sección de presupuestos o *Budgets*)
-  para que te avise si algo sigue facturando. Un aviso no apaga nada: si lo dejas desplegado, la limpieza sigue siendo tuya.
+- **The SQL warehouse is what costs money.** It bills while it is on. The demo **does not create or modify** any warehouse:
+  the scripts only start it. Use a serverless one with **Auto stop of 10 minutes** (or less).
+  `rebuild_all.sh` and `prepare_demo.sh` warn you if yours has Auto stop at 0 (it never turns off) or above 10 minutes.
+  To change it: warehouse settings in the UI.
+- **Catalog, tables, views, procedures, volumes, folder and skills**: storage and metadata, with no idle compute.
+  Note: with Predictive Optimization enabled, Databricks may run table maintenance and bill for it.
+- **Orchestration job**: exists only if you deploy it. Scheduled (cron at 04:30 in the commented-out YAML), it bills each run.
+- **Recommendation**: set a **budget with an alert** in the Databricks account console (budgets section or *Budgets*)
+  so you are warned if something keeps billing. An alert turns nothing off: if you leave the demo deployed, the cleanup is still yours.
 
-## Montarlo en tu workspace
+## Set up in your workspace
 
 ```bash
-export PROFILE=<perfil> WAREHOUSE=<id-del-warehouse>
+export PROFILE=<profile> WAREHOUSE=<warehouse-id>
 
-setup/recrear_todo.sh     # monta todo de cero (~20 min); termina con "LISTO: 20 controles OK y 0 KO"
-setup/preparar_demo.sh    # antes de cada demo: arranca el warehouse, quita las skills y resetea el paso 5
-setup/borrar_todo.sh --dry-run   # solo lectura: qué queda de la demo y si factura (sin cambios)
-setup/borrar_todo.sh      # borra TODO lo de la demo (pide escribir BORRAR o DELETE); ver Limpieza
+setup/rebuild_all.sh     # builds everything from scratch (~20 min); ends with "READY: 20 checks OK and 0 KO"
+setup/prepare_demo.sh    # before each demo: starts the warehouse, removes the skills and resets step 5
+setup/teardown.sh --dry-run   # read-only: what is left of the demo and whether it bills (no changes)
+setup/teardown.sh        # deletes EVERYTHING from the demo (asks you to type DELETE); see Cleanup
 
-# Skills de Genie Code (personales; o súbelas con Genie Code → Settings → Skills → Add skill)
-setup/skill_on.sh teradata    # o: oracle | todas  ·  setup/skill_off.sh para quitarlas
+# Genie Code skills (personal; or upload them with Genie Code → Settings → Skills → Add skill)
+setup/skill_on.sh teradata    # or: oracle | all  ·  setup/skill_off.sh to remove them
 ```
 
-Los Migration Projects solo se pueden crear desde la UI: ver [GUION_DEMO.md](GUION_DEMO.md), PARTE 2.
+Migration Projects can only be created from the UI: see [DEMO_SCRIPT.md](DEMO_SCRIPT.md), PART 2.
 
-## Limpieza
+## Cleanup
 
-Cuando termines, o si dejas la demo desplegada, esto es lo que hay que hacer:
+When you finish, or if you leave the demo deployed, this is what to do:
 
-1. **Comprobar qué queda** (solo lectura, no cambia nada):
+1. **Check what is left** (read-only, changes nothing):
    ```bash
-   PROFILE=<perfil> WAREHOUSE=<id-del-warehouse> setup/borrar_todo.sh --dry-run
+   PROFILE=<profile> WAREHOUSE=<warehouse-id> setup/teardown.sh --dry-run
    ```
-   Lista cada recurso de la demo que sigue existiendo y si factura en reposo. Con `WAREHOUSE` definido, dice también si el
-   warehouse está encendido. Termina con `LIMPIO` si no queda nada. No necesita que el warehouse esté arrancado.
+   Lists each demo resource that still exists and whether it bills while idle. With `WAREHOUSE` set, it also says whether the
+   warehouse is on. Ends with `CLEAN` if nothing is left. It does not need the warehouse to be running.
 
-2. **Borrarlo todo**:
+2. **Delete everything**:
    ```bash
-   PROFILE=<perfil> setup/borrar_todo.sh
+   PROFILE=<profile> setup/teardown.sh
    ```
-   Enseña la lista, pide escribir `BORRAR` o `DELETE` y borra en este orden: el job (si existe), las skills
-   `migracion-teradata` y `migracion-oracle`, el catálogo `migracion_dwh` (con sus tablas, vistas, procedimientos y volúmenes)
-   y la carpeta `migracion-partners` (kit, conversiones y Migration Projects dentro de ella). Al final vuelve a comprobar
-   y muestra lo que queda.
-   - `--yes` borra sin preguntar.
-   - `--solo-datos` borra catálogo, job y skills, pero conserva la carpeta y los Migration Projects.
+   Shows the list, asks you to type `DELETE`, and deletes in this order: the job (if it exists), the skills
+   `migration-teradata` and `migration-oracle`, the catalog `dwh_migration` (with its tables, views, procedures and volumes)
+   and the folder `migration-partners` (kit, conversions and Migration Projects inside it). At the end it checks again and
+   shows what is left.
+   - `--yes` deletes without asking.
+   - `--data-only` deletes the catalog, job and skills, but keeps the folder and the Migration Projects.
 
-   **No toca nunca** el warehouse (no lo crea la demo: apágalo tú desde la UI si no lo usas), otros catálogos, otras carpetas ni otras skills.
+   It **never touches** the warehouse (the demo does not create it: turn it off from the UI if you do not use it), other
+   catalogs, other folders or other skills.
 
-**Qué factura mientras la demo está desplegada**
+**What bills while the demo is deployed**
 
-| Recurso | ¿Factura en reposo? |
+| Resource | Bills while idle? |
 |---|---|
-| SQL warehouse (tuyo, no lo crea la demo) | **Sí**, mientras esté encendido. Con Auto stop en 0 no se apaga nunca |
-| Job de orquestación (solo si lo desplegaste) | No en reposo, pero **sí en cada ejecución** del cron |
-| Catálogo, tablas, vistas, procedimientos, volúmenes | No hay cómputo en reposo, solo almacenamiento. Con Predictive Optimization activo puede haber mantenimiento facturado |
-| Carpeta `migracion-partners`, kit y skills | No |
-| Migration Projects | No se ha identificado coste en reposo; ejecutar una conversión sí consume |
+| SQL warehouse (yours, the demo does not create it) | **Yes**, while it is on. With Auto stop at 0 it never turns off |
+| Orchestration job (only if you deployed it) | Not while idle, but **yes on each run** of the cron |
+| Catalog, tables, views, procedures, volumes | No idle compute, only storage. With Predictive Optimization on, maintenance may be billed |
+| Folder `migration-partners`, kit and skills | No |
+| Migration Projects | No idle cost identified; running a conversion does consume |
 
-Si dejas la demo desplegada, pon un **presupuesto con alerta** en la consola de cuenta de Databricks (sección de presupuestos o *Budgets*).
+If you leave the demo deployed, set a **budget with an alert** in the Databricks account console (budgets section or *Budgets*).
 
-## Contenido
+## Contents
 
-| Carpeta | Qué hay |
+| Folder | What is inside |
 |---|---|
-| `source/teradata_edw_marketing/` | 6 scripts Teradata SQL (DDL, vista con QUALIFY, MACRO, volátil + UPDATE FROM, SP con QUANTILE, KPIs) |
-| `source/teradata_bteq_no_soportado/` | Cadena BTEQ (para enseñar lo que no convierte) |
-| `source/oracle_dwh_facturacion/` | 10 scripts PL/SQL (paquetes, SCD2, CONNECT BY, DBMS_SCHEDULER/UTL_MAIL) |
-| `source/oracle_cursor_reescritura/` | Paquete con cursor fila a fila (paso 4) |
-| `source/tsql_backup/` | 3 scripts T-SQL por si piden otro dialecto |
-| `skills/migracion-teradata/SKILL.md` | Skill de ejemplo para Teradata: nombres UC, tipos, MACRO, VOLATILE, UPDATE FROM, QUANTILE |
-| `skills/migracion-oracle/SKILL.md` | Skill de ejemplo para Oracle PL/SQL (y T-SQL): nombres UC, paquetes, scheduler, cursores → conjuntos |
-| `converted_backup/` | Salida de Genie Migrate para Oracle (ensayo 29-oct, con skill), desplegable tal cual |
-| `converted_reference_teradata/` | Conversión de referencia Teradata → Databricks SQL (manual, desplegada y reconciliada) |
-| `rewrite_oracle_cursor/` | Traducción literal vs reescritura set-based + benchmark |
-| `medir/` | Paso 1 · Medir: log de consultas sintético del origen (90 días) y script en vivo de inventario, complejidad y oleadas |
-| `mover/` | Paso 5 · Mover: extractos del origen con manifiesto y script en vivo de carga con `COPY INTO` y controles de carga |
-| `setup/` | Datos sintéticos (Oracle y Teradata), catalog commits, runner `run.sh` (usa `PROFILE` y `WAREHOUSE`), `skill_on.sh` / `skill_off.sh`, y `recrear_todo.sh` / `preparar_demo.sh` / `borrar_todo.sh` |
-| `validation/` | Cadenas de ejecución y reconciliaciones (10 controles Oracle, 10 Teradata) |
-| `docs/` | Guía para principiantes, en español (`GUIA_PARA_PRINCIPIANTES.md`) y en inglés (`WALKTHROUGH_FOR_BEGINNERS.md`) |
+| `source/teradata_edw_marketing/` | 6 Teradata SQL scripts (DDL, view with QUALIFY, MACRO, volatile table + UPDATE FROM, SP with QUANTILE, KPIs) |
+| `source/teradata_bteq_unsupported/` | BTEQ chain (to show what does not convert) |
+| `source/oracle_dwh_billing/` | 10 PL/SQL scripts (packages, SCD2, CONNECT BY, DBMS_SCHEDULER/UTL_MAIL) |
+| `source/oracle_cursor_rewrite/` | Package with a row-by-row cursor (step 4) |
+| `source/tsql_backup/` | 3 T-SQL scripts in case another dialect is requested |
+| `skills/migration-teradata/SKILL.md` | Example skill for Teradata: UC names, types, MACRO, VOLATILE, UPDATE FROM, QUANTILE |
+| `skills/migration-oracle/SKILL.md` | Example skill for Oracle PL/SQL (and T-SQL): UC names, packages, scheduler, cursors → set-based |
+| `converted_backup/` | Oracle output from Genie Migrate (rehearsal 29 Oct, with skill), translated by hand from that output because it could not be regenerated here; deployable |
+| `converted_reference_teradata/` | Reference Teradata → Databricks SQL conversion (manual, deployed and reconciled) |
+| `rewrite_oracle_cursor/` | Literal translation vs set-based rewrite + benchmark |
+| `measure/` | Step 1 · Measure: synthetic source query log (90 days) and live script for inventory, complexity and waves |
+| `move/` | Step 5 · Move: source extracts with manifest and live script for loading with `COPY INTO` and load controls |
+| `setup/` | Synthetic data (Oracle and Teradata), catalog commits, `run.sh` runner (uses `PROFILE` and `WAREHOUSE`), `skill_on.sh` / `skill_off.sh`, and `rebuild_all.sh` / `prepare_demo.sh` / `teardown.sh` |
+| `validation/` | Execution chains and reconciliations (10 Oracle controls, 10 Teradata) |
+| `docs/` | Beginner walkthrough, in English (`WALKTHROUGH_FOR_BEGINNERS.md`) |
 
-Resultados medidos (nov-2026, Azure Databricks, catálogo `migracion_dwh`):
-Oracle 22 objetos UC desplegados sin editar · 10/10 controles · Teradata 10/10 controles (1 con tolerancia) ·
-cursor literal 115 s / 50 clientes vs set-based 4,6 s / 4.550 clientes, 25/25 idénticos.
-Todo es ficticio y sintético.
+Measured results (Azure Databricks, serverless 2X-Small warehouse, catalog `dwh_migration`), re-run on Dec 22, 2026 with this English version: 20/20 checks OK (Oracle 10, Teradata 10, one of them with tolerance); the same row counts in all 58 objects as the Spanish version; cursor benchmark: literal 94 s for 50 customers vs set-based 2.7 s for 4,550 customers, 25/25 identical (the Spanish run: 102 s and 2.5 s).
+The Genie Migrate step is UI-only, so the converted outputs in `converted_backup` and `converted_reference_teradata` were translated by hand, not regenerated.
+All data is fictional and synthetic.
 
 ## License
 
