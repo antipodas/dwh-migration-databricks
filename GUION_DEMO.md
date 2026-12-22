@@ -934,7 +934,7 @@ Probadla con uno o dos clientes."
 | `TABLE_OR_VIEW_NOT_FOUND` (no encuentra `migracion_dwh.…`) | ¿Está corriendo `recrear_todo.sh`? Espera a que termine. Si no está corriendo, falta el catálogo: 💻 `setup/recrear_todo.sh --solo-datos` (15–20 min; conserva los proyectos) | — |
 | `COPY INTO` dice 0 filas | No has reseteado. En la terminal: `setup/preparar_demo.sh`. Después repite en la pestaña (9) los PASOS 5.2 y 5.3 | "Fijaos que no duplica: COPY INTO es idempotente" (¡aprovéchalo!) |
 | `read_files` falla en Medir | 🖱 `SELECT * FROM migracion_dwh.origen_meta.inventario_codigo;` (quedó guardada del ensayo) | — |
-| El warehouse no arranca | Usa cualquier otro warehouse serverless del workspace, o crea uno: SQL Warehouses → Create → Serverless, Small | "Dadme un segundo, arranco la computación" |
+| El warehouse no arranca | Usa cualquier otro warehouse serverless del workspace, o crea uno: SQL Warehouses → Create → Serverless, Small, con **Auto stop en 10 minutos** | "Dadme un segundo, arranco la computación" |
 
 **Si el día de la demo se han roto los datos y ya no tienes tiempo de rehacer los proyectos:**
 

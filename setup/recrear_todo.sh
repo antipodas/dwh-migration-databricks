@@ -15,8 +15,17 @@ LOG="/tmp/recrear_demo_$(date +%H%M%S).log"
 echo "Log completo en $LOG"
 paso() { echo; echo "=== [$(date +%H:%M:%S)] $1"; }
 
+# Coste: la demo no crea el warehouse, solo lo arranca. Avisa si no se apaga solo (auto stop 0 = nunca, o mas de 10 min).
+avisar_autostop() {
+  local a
+  a=$(databricks warehouses get "$WAREHOUSE" --profile "$P" -o json 2>/dev/null | python3 -c "import sys,json;print(json.load(sys.stdin).get('auto_stop_mins','?'))" 2>/dev/null) || true
+  if [ -z "$a" ] || [ "$a" = "?" ]; then echo "AVISO COSTE: no puedo leer el auto stop del warehouse $WAREHOUSE. Compruebalo en la UI."
+  elif [ "$a" = 0 ] || [ "$a" -gt 10 ]; then echo "AVISO COSTE: el warehouse $WAREHOUSE para tras $a min sin uso (0 = nunca). Ajusta Auto stop a 10 min en la configuracion del warehouse (UI)."
+  fi
+}
 paso "1/8 Arrancando el warehouse $WAREHOUSE"
 databricks warehouses start "$WAREHOUSE" --profile "$P" >/dev/null 2>&1 || true
+avisar_autostop
 
 if [ $SOLO_DATOS = 1 ]; then
   paso "2/8 (--solo-datos) No se sube el kit: se conservan la carpeta $W y los Migration Projects"

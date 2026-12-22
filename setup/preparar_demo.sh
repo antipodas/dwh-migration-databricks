@@ -7,8 +7,17 @@
 # Uso: PROFILE=<perfil> WAREHOUSE=<id del warehouse> setup/preparar_demo.sh
 cd "$(dirname "$0")/.."
 P="${PROFILE:?Define PROFILE=<perfil de la CLI>}"; : "${WAREHOUSE:?Define WAREHOUSE=<id del SQL warehouse>}"
+# Coste: la demo no crea el warehouse, solo lo arranca. Avisa si no se apaga solo (auto stop 0 = nunca, o mas de 10 min).
+avisar_autostop() {
+  local a
+  a=$(databricks warehouses get "$WAREHOUSE" --profile "$P" -o json 2>/dev/null | python3 -c "import sys,json;print(json.load(sys.stdin).get('auto_stop_mins','?'))" 2>/dev/null) || true
+  if [ -z "$a" ] || [ "$a" = "?" ]; then echo "AVISO COSTE: no puedo leer el auto stop del warehouse $WAREHOUSE. Compruebalo en la UI."
+  elif [ "$a" = 0 ] || [ "$a" -gt 10 ]; then echo "AVISO COSTE: el warehouse $WAREHOUSE para tras $a min sin uso (0 = nunca). Ajusta Auto stop a 10 min en la configuracion del warehouse (UI)."
+  fi
+}
 echo "1/4 Arrancando el warehouse..."
 databricks warehouses start "$WAREHOUSE" --profile "$P" >/dev/null 2>&1 || true
+avisar_autostop
 echo "2/4 Quitando skills..."
 PROFILE="$P" setup/skill_off.sh >/dev/null 2>&1
 echo "3/4 Reseteando el paso 5 (Mover)..."
